@@ -23,11 +23,13 @@ export interface WindowTarget {
   process: string;
 }
 
-/** `absolute` belongs to the "screen" mode, `client` to the "window" mode. */
+/** `absolute` belongs to the "screen" mode, `client` to the "window" mode.
+ *  `found` is the last point a condition or a click-on-image step remembered. */
 export type Position =
   | { kind: "cursor" }
   | { kind: "absolute"; x: number; y: number }
-  | { kind: "client"; x: number; y: number };
+  | { kind: "client"; x: number; y: number }
+  | { kind: "found"; offsetX: number; offsetY: number };
 
 export type MouseButton = "left" | "right" | "middle";
 export type ClickAction = "click" | "double" | "down" | "up";
@@ -67,7 +69,11 @@ export type OnTimeout = "stop" | "continue";
 
 export type OnFound =
   | { kind: "none" }
-  | { kind: "click"; button: MouseButton; offsetX: number; offsetY: number };
+  | { kind: "click"; button: MouseButton; offsetX: number; offsetY: number; jitter: number };
+
+export const MAX_JITTER = 100;
+export const DEFAULT_UNTIL_GONE_TRIES = 10;
+export const MAX_UNTIL_GONE_TRIES = 100;
 
 /** Repeat of a single input or pause step, 1..10000 times. */
 export interface Repeat {
@@ -99,6 +105,25 @@ export interface ClickStep extends RepeatableStepBase {
   button: MouseButton;
   action: ClickAction;
   position: Position;
+  jitter: number;
+}
+
+/** Finds an image and clicks it. `timeoutMs` 0 waits until the run is stopped. */
+export interface ClickImageStep extends StepBase {
+  type: "clickImage";
+  template: string;
+  area: Area;
+  threshold: number;
+  button: MouseButton;
+  action: ClickAction;
+  offsetX: number;
+  offsetY: number;
+  jitter: number;
+  pollMs: number;
+  timeoutMs: number;
+  untilGone: boolean;
+  untilGoneTries: number;
+  gonePauseMs: number;
 }
 
 export interface MoveStep extends RepeatableStepBase {
@@ -146,6 +171,7 @@ export interface WaitStep extends StepBase {
   timeoutMs: number;
   onTimeout: OnTimeout;
   onFound: OnFound;
+  rememberFound: boolean;
 }
 
 /** `timeoutMs` 0 checks the condition once, right away. */
@@ -156,6 +182,8 @@ export interface IfStep extends StepBase {
   timeoutMs: number;
   thenSteps: Step[];
   elseSteps: Step[];
+  onFound: OnFound;
+  rememberFound: boolean;
 }
 
 export interface LoopStep extends StepBase {
@@ -163,6 +191,7 @@ export interface LoopStep extends StepBase {
   mode: LoopMode;
   pauseBetween: Pause;
   steps: Step[];
+  rememberFound: boolean;
 }
 
 export interface BreakLoopStep extends StepBase {
@@ -210,6 +239,7 @@ export interface CommandStep extends StepBase {
 
 export type Step =
   | ClickStep
+  | ClickImageStep
   | MoveStep
   | DragStep
   | ScrollStep
@@ -250,7 +280,7 @@ interface NodeExtra {
 interface NodeBase extends StepBase, NodeExtra {}
 
 /** Action blocks carry the same fields as the steps of a list. */
-export type ActionNode = (RepeatableStep | StopStep) & NodeExtra;
+export type ActionNode = (RepeatableStep | ClickImageStep | StopStep) & NodeExtra;
 
 /** Where a pass begins. Exactly one per graph. */
 export interface StartNode extends NodeBase {
@@ -264,7 +294,11 @@ export interface WaitNode extends NodeBase {
   pollMs: number;
   timeoutMs: number;
   onFound: OnFound;
+  rememberFound: boolean;
 }
+
+/** Finds an image and clicks it. Outputs `next` and `timeout`. */
+export type ClickImageNode = ClickImageStep & NodeExtra;
 
 /** Outputs `yes` and `no`. `timeoutMs` 0 checks the condition once, right away. */
 export interface BranchNode extends NodeBase {
@@ -272,6 +306,8 @@ export interface BranchNode extends NodeBase {
   condition: Condition;
   pollMs: number;
   timeoutMs: number;
+  onFound: OnFound;
+  rememberFound: boolean;
 }
 
 /** Lets the pass into `body` the given number of times, then into `done`. */
@@ -287,6 +323,7 @@ export interface WhileNode extends NodeBase {
   condition: Condition;
   until: boolean;
   pauseBetween: Pause;
+  rememberFound: boolean;
 }
 
 /** Brings a window to the front. The run fails when it is not there. */
@@ -307,6 +344,7 @@ export interface InterceptNode extends NodeBase {
   type: "intercept";
   condition: Condition;
   minIntervalMs: number;
+  rememberFound: boolean;
 }
 
 /** Outputs `next` and `error`. An unwired `error` fails the scenario when the command fails. */
@@ -319,6 +357,7 @@ export type GraphNode =
   | ActionNode
   | StartNode
   | WaitNode
+  | ClickImageNode
   | BranchNode
   | CounterNode
   | WhileNode

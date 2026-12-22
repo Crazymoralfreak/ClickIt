@@ -40,6 +40,7 @@ const TOPICS: ReadonlyArray<HelpTopic> = [
     title: "help.steps.title",
     parts: [
       { kind: "text", text: "help.steps.list" },
+      { kind: "text", text: "help.steps.clickImage" },
       { kind: "text", text: "help.steps.pause" },
     ],
   },
@@ -77,6 +78,10 @@ const TOPICS: ReadonlyArray<HelpTopic> = [
       { kind: "text", text: "help.conditions.timeoutZero" },
       { kind: "text", text: "help.conditions.template" },
       { kind: "text", text: "help.conditions.area" },
+      { kind: "text", text: "help.conditions.remember" },
+      { kind: "text", text: "help.conditions.clickFound" },
+      { kind: "text", text: "help.conditions.untilGone" },
+      { kind: "text", text: "help.conditions.timeoutShot" },
     ],
   },
   {

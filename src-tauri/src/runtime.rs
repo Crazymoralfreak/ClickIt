@@ -158,8 +158,18 @@ pub struct RunTrace {
     pub outcomes: BTreeMap<String, Port>,
     /// Passes done and total of the counters that are in their body now.
     pub counters: BTreeMap<String, (i64, i64)>,
+    /// Last point a block found, in virtual-screen pixels.
+    pub found: BTreeMap<String, FoundPoint>,
     /// Set by the last event of a run.
     pub stop: Option<TraceStop>,
+}
+
+/// A point a condition or a click-on-image block found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundPoint {
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]

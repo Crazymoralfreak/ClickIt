@@ -101,7 +101,7 @@ pub fn tool_definitions() -> Vec<Value> {
                 "Replace a scenario. Send the object from get_scenario with your edits, including revision. ",
                 "The format cannot be changed here: use convert_scenario. Empty ids are filled in. ",
                 "Errors are returned and nothing is written; every issue names its step or block in stepId. ",
-                "List: steps use type click, move, drag, scroll, key, text, pause, wait, if, loop, breakLoop, stop or command. ",
+                "List: steps use type click, clickImage, move, drag, scroll, key, text, pause, wait, if, loop, breakLoop, stop or command. ",
                 "A command step is {type: command, command, onFailure: stop|continue}. command is {run, workDir, wait, timeoutMs, hidden}; ",
                 "run is {kind: program, path, args} for a program or a script file with its arguments as one string, ",
                 "or {kind: script, shell: cmd|powerShell, text} for script text kept in the step. ",
@@ -112,15 +112,16 @@ pub fn tool_definitions() -> Vec<Value> {
                 "Add a command only when the user asked for it. ",
                 "Canvas: graph is {nodes, edges, notes}. A node is {id, type, title, enabled, pauseAfter, repeat, x, y} plus the fields of its type. ",
                 "Types: start (exactly one, output next); click, move, drag, scroll, key, text, pause, stop with the fields of the list steps (output next); ",
-                "wait {condition, pollMs, timeoutMs, onFound} (outputs next and timeout); ",
-                "branch {condition, pollMs, timeoutMs} where timeoutMs 0 checks once (outputs yes and no); ",
+                "clickImage {template, area, threshold, button, action click|double, offsetX, offsetY, jitter, pollMs, timeoutMs, untilGone, untilGoneTries, gonePauseMs} waits for the image, clicks it and remembers the point (outputs next and timeout); ",
+                "wait {condition, pollMs, timeoutMs, onFound, rememberFound} (outputs next and timeout); ",
+                "branch {condition, pollMs, timeoutMs, onFound, rememberFound} where timeoutMs 0 checks once (outputs yes and no); ",
                 "counter {times, pauseBetween} (outputs body and done); ",
-                "while {condition, until, pauseBetween} checks the condition once: body runs while it holds, or while it does not when until is true (outputs body and done; link the end of the body back); ",
+                "while {condition, until, pauseBetween, rememberFound} checks the condition once: body runs while it holds, or while it does not when until is true (outputs body and done; link the end of the body back); ",
                 "focus {target: {title, titleMatch contains|exact, process}} brings that window to the front (output next) and fails the run when it is not open; ",
                 "command {command} with the same command object as the list step (outputs next for success and error for a failure; an error output without an edge fails the run); ",
                 "A condition is pixel, imageFound, imageGone, window or process, or {kind: all|any, items: [condition, condition]}: all means both, any means either, and the second is skipped once the first decides it. At most 4 levels. ",
                 "call {scenarioId} runs one pass of another scenario in the same mode (output next); ",
-                "intercept {condition, minIntervalMs >= 500} has no input (output next leads to its own branch). ",
+                "intercept {condition, minIntervalMs >= 500, rememberFound} has no input (output next leads to its own branch). ",
                 "An edge is {from, port, to}. One edge per output, any number of edges into a block. ",
                 "An output without an edge ends the pass; a timeout or error output without an edge fails the run. ",
                 "A loop is an edge back to an earlier block. A counter sends the pass into body `times` times and then into done: link the end of the body back to the counter. ",
@@ -130,7 +131,9 @@ pub fn tool_definitions() -> Vec<Value> {
                 "Leave x and y out of new nodes: they are laid out automatically; keep x and y of the nodes you did not move. ",
                 "Give blocks a short title. notes hold {id, kind, x, y, width, height, text, color} with kind note or frame; ",
                 "a frame groups the blocks inside its rectangle. Instead of a rectangle a frame may carry around: [block ids] and is drawn around them. ",
-                "Coordinates of clicks are absolute for screen mode and client for window mode. ",
+                "Coordinates of clicks are absolute for screen mode and client for window mode, or {kind: found, offsetX, offsetY} for the last remembered point. ",
+                "onFound is {kind: none} or {kind: click, button, offsetX, offsetY, jitter}. jitter is 0..100 pixels. rememberFound stores the point of a pixel or a found image. ",
+                "untilGone on clickImage keeps clicking until the image disappears, at most untilGoneTries times. ",
                 "Image conditions refer to a template file name from save_template."
             ),
             json!({
@@ -1074,12 +1077,14 @@ mod tests {
             timeout_ms: 0,
             on_timeout: crate::model::scenario::OnTimeout::Stop,
             on_found: crate::model::scenario::OnFound::None,
+            remember_found: false,
         });
         let wait_id = wait.id.clone();
         let outer = Step::new(StepKind::Loop {
             mode: LoopMode::Forever,
             pause_between: Default::default(),
             steps: vec![wait],
+            remember_found: false,
         });
         let outer_id = outer.id.clone();
         let steps = [outer];

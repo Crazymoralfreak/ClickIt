@@ -151,7 +151,11 @@
     "commandTimeout": "El comando no terminó en el tiempo asignado y se detuvo (paso {step})",
     "commandStartFailed": "No se pudo iniciar el comando (paso {step}): {message}",
     "commandsDisabled": "El escenario tiene un paso “Comando” y la ejecución de comandos está desactivada. Actívala en los ajustes.",
-    "commandsDeclined": "No se permitió guardar nuevos comandos en el escenario: la pregunta en la ventana de ClickIt se rechazó o no se respondió"
+    "commandsDeclined": "No se permitió guardar nuevos comandos en el escenario: la pregunta en la ventana de ClickIt se rechazó o no se respondió",
+    "foundClickNoPoint": "No se hizo el clic en lo encontrado: la condición no tiene punto (paso {step})",
+    "foundPointMissing": "El paso pide el punto encontrado, pero aún no se ha recordado ninguno (paso {step})",
+    "imageTimeout": "No se encontró la imagen antes del tiempo límite (paso {step}). Captura: {path}",
+    "imageStillThere": "La imagen seguía ahí después de los clics repetidos (paso {step})"
   },
   "issues": {
     "nameEmpty": "Nombre vacío",
@@ -209,7 +213,11 @@
     "callOtherWindow": "El escenario que ejecuta nombra otra ventana. Funcionará en la ventana de este escenario.",
     "callInvalid": "El escenario que ejecuta tiene errores",
     "commandEmpty": "No se ha indicado nada que iniciar",
-    "commandTooLong": "El comando es demasiado largo: la ruta, los argumentos y la carpeta ocupan hasta 2000 caracteres, y el texto de un script hasta 20 000"
+    "commandTooLong": "El comando es demasiado largo: la ruta, los argumentos y la carpeta ocupan hasta 2000 caracteres, y el texto de un script hasta 20 000",
+    "jitterRange": "La dispersión debe estar entre 0 y 100 píxeles",
+    "rememberFoundNotAllowed": "Solo se pueden recordar coordenadas de un píxel o de una imagen encontrada",
+    "clickImageAction": "Clic en imagen admite un clic y un doble clic",
+    "untilGoneTriesRange": "El número de intentos debe estar entre 1 y 100"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Salida del comando (“{name}”, paso {step}):\n{output}",
       "commandPassed": "Un comando falló en “{name}”, el escenario continúa: {reason}",
       "commandsImported": "El escenario “{name}” se importó con comandos: {count}",
-      "harnessCommands": "El asistente guardó nuevos comandos en el escenario “{name}”: {count}"
+      "harnessCommands": "El asistente guardó nuevos comandos en el escenario “{name}”: {count}",
+      "foundImage": "Paso {step}: imagen encontrada en {x}, {y}, similitud {score} %",
+      "foundPixel": "Paso {step}: el píxel coincidió en {x}, {y}",
+      "foundClick": "Paso {step}: clic en {x}, {y}",
+      "timeoutShot": "Paso {step}: área de búsqueda guardada en {path}"
     },
     "sources": {
       "manual": "manual",
@@ -385,7 +397,8 @@
       "loop": "Repetir (bucle)",
       "breakLoop": "Salir del bucle",
       "stop": "Detener escenario",
-      "command": "Comando"
+      "command": "Comando",
+      "clickImage": "Clic en imagen"
     },
     "buttons": {
       "left": "Izquierdo",
@@ -421,7 +434,8 @@
       "cursor": "En el cursor",
       "point": "Coordenadas",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Punto encontrado"
     },
     "summary": {
       "clickClick": "Clic {button} {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Iniciar: {command}",
       "commandCmd": "Script de cmd: {text}",
       "commandPowerShell": "Script de PowerShell: {text}",
-      "commandEmpty": "No se ha indicado ningún comando"
+      "commandEmpty": "No se ha indicado ningún comando",
+      "foundPoint": "encontrado, desfase {x}, {y}",
+      "atFound": "en el punto encontrado, desfase {x}, {y}",
+      "clickImage": "Clic en imagen {template}",
+      "clickImageEmpty": "Clic en imagen (sin plantilla)"
     },
     "fields": {
       "pauseAfter": "Pausa después del paso",
@@ -506,7 +524,15 @@
       "stopInfo": "Termina el escenario igual que el botón “Detener”.",
       "pauseAfterBlock": "Pausa después del bloque",
       "repeatBlock": "Repetir el bloque",
-      "repeatBlockHint": "La pausa después del bloque se aplica una vez, tras la última repetición."
+      "repeatBlockHint": "La pausa después del bloque se aplica una vez, tras la última repetición.",
+      "jitter": "Dispersión",
+      "jitterHint": "Desplazamiento aleatorio del clic dentro de un círculo de este radio. 0 significa sin dispersión.",
+      "rememberFound": "Recordar coordenadas",
+      "rememberFoundHint": "Los pasos siguientes podrán hacer clic, mover o desplazar en el punto encontrado.",
+      "untilGone": "Pulsar hasta que la imagen desaparezca",
+      "untilGoneHint": "Tras el clic se busca de nuevo la misma imagen. El paso tiene éxito cuando desaparece.",
+      "untilGoneTries": "Límite de intentos",
+      "gonePause": "Pausa entre intentos"
     },
     "keyInput": {
       "listening": "Pulsa una tecla…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Pasos y pausas",
       "list": "Un escenario es una lista de pasos que se ejecutan en orden: un clic, un movimiento del cursor, un arrastre, un desplazamiento, una tecla, texto escrito, un comando, una pausa, una espera de una condición.",
-      "pause": "Un paso puede ir seguido de una pausa en milisegundos: una exacta o un intervalo “de–a”."
+      "pause": "Un paso puede ir seguido de una pausa en milisegundos: una exacta o un intervalo “de–a”.",
+      "clickImage": "El paso «Clic en imagen» espera la imagen, pulsa su centro y recuerda el punto. Mientras falte, el paso espera; el tiempo límite detiene el escenario."
     },
     "cycles": {
       "title": "Repeticiones y bucles",
@@ -869,7 +896,11 @@
       "timing": "Una comprobación tiene un intervalo de sondeo y un tiempo límite.",
       "timeoutZero": "Un tiempo límite de 0 en el paso “Esperar una condición” significa esperar hasta que el escenario se detenga. Un tiempo límite de 0 en el bloque “Si” significa una única comprobación inmediata.",
       "template": "Una plantilla de imagen está ligada a la escala de pantalla y al tema. Captura la plantilla de nuevo si cambian.",
-      "area": "Un área de búsqueda hace más rápida la comprobación de imagen."
+      "area": "Un área de búsqueda hace más rápida la comprobación de imagen.",
+      "remember": "Esperar, Si, Mientras e Interceptar pueden activar «Recordar coordenadas». Entonces clic, mover, arrastrar y desplazar pueden usar el punto encontrado.",
+      "clickFound": "Esperar y Si pueden pulsar el centro de una imagen encontrada, o pulsar con desfase, también con dispersión aleatoria.",
+      "untilGone": "«Pulsar hasta que la imagen desaparezca» repite el clic mientras la imagen siga ahí, hasta el límite de intentos.",
+      "timeoutShot": "Si la imagen no aparece antes del tiempo límite, ClickIt guarda una captura del área de búsqueda en la carpeta del escenario y escribe la ruta en el diario."
     },
     "commands": {
       "title": "Comandos",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "Si / si no",
-      "text": "El bloque “Si” comprueba una condición. Si se cumple, se ejecutan los pasos de la rama “Sí”; si no, los pasos de la rama “No”."
+      "text": "El bloque “Si” comprueba una condición. Si se cumple, se ejecutan los pasos de la rama “Sí”; si no, los pasos de la rama “No”. Con “imagen encontrada” puede pulsar primero la coincidencia."
     },
     "recording": {
       "title": "Grabación",
@@ -1181,7 +1212,8 @@
       "colorNone": "Sin color",
       "collapsed": "Contraer el marco en un bloque",
       "lastPasses": "Pasadas en la última ejecución: {count}",
-      "lastPort": "Última salida: “{port}”"
+      "lastPort": "Última salida: “{port}”",
+      "lastFound": "Punto encontrado: {x}, {y}"
     },
     "palette": {
       "hint": "Haz clic o arrastra al lienzo.",

@@ -151,7 +151,11 @@
     "commandTimeout": "Der Befehl wurde in der vorgegebenen Zeit nicht beendet und gestoppt (Schritt {step})",
     "commandStartFailed": "Der Befehl konnte nicht gestartet werden (Schritt {step}): {message}",
     "commandsDisabled": "Das Szenario enthält einen Schritt „Befehl“, und das Ausführen von Befehlen ist ausgeschaltet. Schalte es in den Einstellungen ein.",
-    "commandsDeclined": "Das Speichern neuer Befehle im Szenario wurde nicht erlaubt: Die Frage im ClickIt-Fenster wurde abgelehnt oder nicht beantwortet"
+    "commandsDeclined": "Das Speichern neuer Befehle im Szenario wurde nicht erlaubt: Die Frage im ClickIt-Fenster wurde abgelehnt oder nicht beantwortet",
+    "foundClickNoPoint": "Der Klick auf den Treffer unterblieb: die Bedingung hat keinen Punkt (Schritt {step})",
+    "foundPointMissing": "Der Schritt verlangt den gefundenen Punkt, aber noch keiner wurde gemerkt (Schritt {step})",
+    "imageTimeout": "Das Bild wurde vor dem Timeout nicht gefunden (Schritt {step}). Aufnahme: {path}",
+    "imageStillThere": "Das Bild war nach den wiederholten Klicks noch da (Schritt {step})"
   },
   "issues": {
     "nameEmpty": "Leerer Name",
@@ -209,7 +213,11 @@
     "callOtherWindow": "Das aufgerufene Szenario nennt ein anderes Fenster. Es arbeitet im Fenster dieses Szenarios.",
     "callInvalid": "Das aufgerufene Szenario enthält Fehler",
     "commandEmpty": "Es ist nichts zum Starten angegeben",
-    "commandTooLong": "Der Befehl ist zu lang: Pfad, Argumente und Ordner umfassen bis zu 2.000 Zeichen, ein Skripttext bis zu 20.000"
+    "commandTooLong": "Der Befehl ist zu lang: Pfad, Argumente und Ordner umfassen bis zu 2.000 Zeichen, ein Skripttext bis zu 20.000",
+    "jitterRange": "Die Streuung muss zwischen 0 und 100 Pixeln liegen",
+    "rememberFoundNotAllowed": "Koordinaten lassen sich nur für einen Pixel oder ein gefundenes Bild merken",
+    "clickImageAction": "Klick auf Bild unterstützt einfachen und doppelten Klick",
+    "untilGoneTriesRange": "Die Zahl der Versuche muss zwischen 1 und 100 liegen"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Ausgabe des Befehls („{name}“, Schritt {step}):\n{output}",
       "commandPassed": "Ein Befehl in „{name}“ ist fehlgeschlagen, das Szenario läuft weiter: {reason}",
       "commandsImported": "Szenario „{name}“ wurde mit Befehlen importiert: {count}",
-      "harnessCommands": "Der Assistent hat neue Befehle im Szenario „{name}“ gespeichert: {count}"
+      "harnessCommands": "Der Assistent hat neue Befehle im Szenario „{name}“ gespeichert: {count}",
+      "foundImage": "Schritt {step}: Bild gefunden bei {x}, {y}, Ähnlichkeit {score} %",
+      "foundPixel": "Schritt {step}: Pixel passte bei {x}, {y}",
+      "foundClick": "Schritt {step}: Klick bei {x}, {y}",
+      "timeoutShot": "Schritt {step}: Suchbereich gespeichert unter {path}"
     },
     "sources": {
       "manual": "manuell",
@@ -385,7 +397,8 @@
       "loop": "Wiederholen (Schleife)",
       "breakLoop": "Schleife verlassen",
       "stop": "Szenario stoppen",
-      "command": "Befehl"
+      "command": "Befehl",
+      "clickImage": "Klick auf Bild"
     },
     "buttons": {
       "left": "Links",
@@ -421,7 +434,8 @@
       "cursor": "Am Cursor",
       "point": "Koordinaten",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Gefundener Punkt"
     },
     "summary": {
       "clickClick": "{button}: Klick {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Start: {command}",
       "commandCmd": "cmd-Skript: {text}",
       "commandPowerShell": "PowerShell-Skript: {text}",
-      "commandEmpty": "Kein Befehl angegeben"
+      "commandEmpty": "Kein Befehl angegeben",
+      "foundPoint": "gefunden, Versatz {x}, {y}",
+      "atFound": "am gefundenen Punkt, Versatz {x}, {y}",
+      "clickImage": "Klick auf Bild {template}",
+      "clickImageEmpty": "Klick auf Bild (keine Vorlage)"
     },
     "fields": {
       "pauseAfter": "Pause nach dem Schritt",
@@ -506,7 +524,15 @@
       "stopInfo": "Beendet das Szenario genauso wie die Schaltfläche „Stopp“.",
       "pauseAfterBlock": "Pause nach dem Block",
       "repeatBlock": "Block wiederholen",
-      "repeatBlockHint": "Die Pause nach dem Block wird einmal angewendet, nach der letzten Wiederholung."
+      "repeatBlockHint": "Die Pause nach dem Block wird einmal angewendet, nach der letzten Wiederholung.",
+      "jitter": "Streuung",
+      "jitterHint": "Zufällige Verschiebung des Klicks in einem Kreis mit diesem Radius. 0 bedeutet keine Streuung.",
+      "rememberFound": "Koordinaten merken",
+      "rememberFoundHint": "Spätere Schritte können am gefundenen Punkt klicken, bewegen oder scrollen.",
+      "untilGone": "Klicken, bis das Bild verschwindet",
+      "untilGoneHint": "Nach dem Klick wird dasselbe Bild erneut gesucht. Der Schritt gelingt, wenn es weg ist.",
+      "untilGoneTries": "Versuchslimit",
+      "gonePause": "Pause zwischen Versuchen"
     },
     "keyInput": {
       "listening": "Taste drücken…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Schritte und Pausen",
       "list": "Ein Szenario ist eine Liste von Schritten, die der Reihe nach ablaufen: ein Klick, eine Cursorbewegung, ein Ziehen, ein Scrollen, eine Taste, eingegebener Text, ein Befehl, eine Pause, ein Warten auf eine Bedingung.",
-      "pause": "Auf einen Schritt kann eine Pause in Millisekunden folgen: eine genaue oder ein Bereich „von–bis“."
+      "pause": "Auf einen Schritt kann eine Pause in Millisekunden folgen: eine genaue oder ein Bereich „von–bis“.",
+      "clickImage": "Der Schritt „Klick auf Bild“ wartet auf das Bild, klickt in die Mitte und merkt sich den Punkt. Fehlt das Bild, wartet der Schritt; ein Timeout stoppt das Szenario."
     },
     "cycles": {
       "title": "Wiederholungen und Schleifen",
@@ -869,7 +896,11 @@
       "timing": "Eine Prüfung hat ein Abfrageintervall und ein Zeitlimit.",
       "timeoutZero": "Ein Zeitlimit von 0 im Schritt „Auf eine Bedingung warten“ bedeutet, zu warten, bis das Szenario gestoppt wird. Ein Zeitlimit von 0 im Block „Wenn“ bedeutet eine einzige Prüfung sofort.",
       "template": "Eine Bildvorlage ist an die Bildschirmskalierung und das Design gebunden. Nimm die Vorlage erneut auf, wenn sich diese ändern.",
-      "area": "Ein Suchbereich beschleunigt die Bildprüfung."
+      "area": "Ein Suchbereich beschleunigt die Bildprüfung.",
+      "remember": "Warten, Wenn, Solange und Abfangen können „Koordinaten merken“ einschalten. Dann können Klick, Bewegen, Ziehen und Scrollen den gefundenen Punkt nutzen.",
+      "clickFound": "Warten und Wenn können die Mitte eines gefundenen Bildes klicken oder mit Versatz, auch mit zufälliger Streuung.",
+      "untilGone": "„Klicken, bis das Bild verschwindet“ wiederholt den Klick, solange das Bild da ist, höchstens bis zum Versuchslimit.",
+      "timeoutShot": "Wird das Bild vor dem Timeout nicht gefunden, speichert ClickIt eine Aufnahme des Suchbereichs im Szenarioordner und schreibt den Pfad ins Journal."
     },
     "commands": {
       "title": "Befehle",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "Wenn / sonst",
-      "text": "Der Block „Wenn“ prüft eine Bedingung. Ist sie erfüllt, laufen die Schritte des Zweigs „Ja“, sonst die Schritte des Zweigs „Nein“."
+      "text": "Der Block „Wenn“ prüft eine Bedingung. Ist sie erfüllt, laufen die Schritte des Zweigs „Ja“, sonst die Schritte des Zweigs „Nein“. Bei „Bild gefunden“ kann er zuerst auf den Treffer klicken."
     },
     "recording": {
       "title": "Aufnahme",
@@ -1181,7 +1212,8 @@
       "colorNone": "Keine Farbe",
       "collapsed": "Den Rahmen zu einem Block zuklappen",
       "lastPasses": "Durchläufe im letzten Lauf: {count}",
-      "lastPort": "Letzter Ausgang: „{port}“"
+      "lastPort": "Letzter Ausgang: „{port}“",
+      "lastFound": "Gefundener Punkt: {x}, {y}"
     },
     "palette": {
       "hint": "Klicken oder auf das Canvas ziehen.",

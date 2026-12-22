@@ -3,7 +3,7 @@ import { MAX_STEP_REPEAT, type Repeat, type Step } from "../../types/scenario";
 import { Field, NumberInput, PauseInput } from "../../ui";
 import { isRepeatable, noPause } from "./defaults";
 import { useEditorEnv } from "./editorContext";
-import { CommandForm, IfForm, LoopForm, WaitForm } from "./FlowStepForms";
+import { ClickImageForm, CommandForm, IfForm, LoopForm, WaitForm } from "./FlowStepForms";
 import { ClickForm, DragForm, KeyForm, MoveForm, PauseForm, ScrollForm, TextForm } from "./InputStepForms";
 
 interface StepFormProps {
@@ -79,6 +79,8 @@ export function StepOwnFields({ step, onChange, disabled, block, timeoutHint }: 
   switch (step.type) {
     case "click":
       return <ClickForm step={step} onChange={onChange} disabled={disabled} env={env} />;
+    case "clickImage":
+      return <ClickImageForm step={step} onChange={onChange} disabled={disabled} env={env} />;
     case "move":
       return <MoveForm step={step} onChange={onChange} disabled={disabled} env={env} />;
     case "drag":

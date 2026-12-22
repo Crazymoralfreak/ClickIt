@@ -1,12 +1,26 @@
 // Forms of the steps that check conditions, hold other steps or start a command: wait, if, loop, command.
 
 import { useState } from "react";
-import { useT } from "../../i18n";
-import type { CommandStep, IfStep, LoopMode, LoopStep, OnFailure, OnTimeout, WaitStep } from "../../types/scenario";
-import { Field, NumberInput, PauseInput, Select, type Option } from "../../ui";
+import { useT, type Translator } from "../../i18n";
+import {
+  MAX_JITTER,
+  MAX_UNTIL_GONE_TRIES,
+  type ClickAction,
+  type ClickImageStep,
+  type CommandStep,
+  type IfStep,
+  type LoopMode,
+  type LoopStep,
+  type OnFailure,
+  type OnFound,
+  type OnTimeout,
+  type WaitStep,
+} from "../../types/scenario";
+import { Checkbox, Field, NumberInput, PauseInput, Select, type Option } from "../../ui";
 import { CommandFields } from "./CommandFields";
 import { ConditionEditor } from "./ConditionEditor";
-import { defaultCondition } from "./defaults";
+import { conditionHasPoint, defaultCondition } from "./defaults";
+import { ImageConditionFields } from "./ImageConditionFields";
 import { mouseButtonOptions, type StepFormProps } from "./InputStepForms";
 
 const POLL_MIN_MS = 20;
@@ -59,48 +73,11 @@ interface WaitFormProps extends StepFormProps<WaitStep> {
 }
 
 export function WaitForm({ step, onChange, disabled, env, hideOnTimeout }: WaitFormProps) {
-  const translator = useT();
-  const { t } = translator;
-  const found = step.onFound;
-  const hasOffset = found.kind === "click" && (found.offsetX !== 0 || found.offsetY !== 0);
-  // "Centre" and "offset 0, 0" are the same data, so the open offset fields are remembered here.
-  const [offsetOpen, setOffsetOpen] = useState(hasOffset);
-
-  const button = found.kind === "click" ? found.button : "left";
-  const offsetX = found.kind === "click" ? found.offsetX : 0;
-  const offsetY = found.kind === "click" ? found.offsetY : 0;
-  const choice: FoundChoice = found.kind === "none" ? "none" : offsetOpen || hasOffset ? "offset" : "center";
-
+  const { t } = useT();
   const timeoutOptions: Array<Option<OnTimeout>> = [
     { value: "stop", label: t("steps.fields.onTimeoutStop") },
     { value: "continue", label: t("steps.fields.onTimeoutContinue") },
   ];
-  const foundOptions: Array<Option<FoundChoice>> = [
-    { value: "none", label: t("steps.fields.onFoundNone") },
-    { value: "center", label: t("steps.fields.onFoundCenter") },
-    { value: "offset", label: t("steps.fields.onFoundOffset") },
-  ];
-
-  const setChoice = (next: FoundChoice) => {
-    switch (next) {
-      case "none":
-        setOffsetOpen(false);
-        onChange({ ...step, onFound: { kind: "none" } });
-        break;
-      case "center":
-        setOffsetOpen(false);
-        onChange({ ...step, onFound: { kind: "click", button, offsetX: 0, offsetY: 0 } });
-        break;
-      case "offset":
-        setOffsetOpen(true);
-        onChange({ ...step, onFound: { kind: "click", button, offsetX, offsetY } });
-        break;
-      default: {
-        const unreachable: never = next;
-        throw new Error(`Unknown choice: ${String(unreachable)}`);
-      }
-    }
-  };
 
   return (
     <>
@@ -116,46 +93,22 @@ export function WaitForm({ step, onChange, disabled, env, hideOnTimeout }: WaitF
             ...step,
             condition,
             onFound: condition.kind === "imageFound" ? step.onFound : { kind: "none" },
+            rememberFound: conditionHasPoint(condition) ? step.rememberFound : false,
           })
         }
       />
-      {step.condition.kind === "imageFound" ? (
-        <>
-          <Field label={t("steps.fields.onFound")}>
-            <Select value={choice} options={foundOptions} disabled={disabled} onChange={setChoice} />
-            {found.kind === "click" ? (
-              <Select
-                value={found.button}
-                options={mouseButtonOptions(translator)}
-                disabled={disabled}
-                title={t("steps.fields.button")}
-                onChange={(nextButton) => onChange({ ...step, onFound: { ...found, button: nextButton } })}
-              />
-            ) : null}
-          </Field>
-          {found.kind === "click" && choice === "offset" ? (
-            <Field label={t("steps.fields.offset")} hint={t("steps.fields.offsetHint")}>
-              <label className="position-input-axis">
-                <span className="pause-input-word">{t("steps.fields.offsetX")}</span>
-                <NumberInput
-                  value={found.offsetX}
-                  disabled={disabled}
-                  onChange={(next) => onChange({ ...step, onFound: { ...found, offsetX: next } })}
-                />
-              </label>
-              <label className="position-input-axis">
-                <span className="pause-input-word">{t("steps.fields.offsetY")}</span>
-                <NumberInput
-                  value={found.offsetY}
-                  suffix={t("steps.fields.px")}
-                  disabled={disabled}
-                  onChange={(next) => onChange({ ...step, onFound: { ...found, offsetY: next } })}
-                />
-              </label>
-            </Field>
-          ) : null}
-        </>
-      ) : null}
+      <OnFoundFields
+        conditionKind={step.condition.kind}
+        onFound={step.onFound}
+        disabled={disabled}
+        onChange={(onFound) => onChange({ ...step, onFound })}
+      />
+      <RememberFoundField
+        condition={step.condition}
+        checked={step.rememberFound}
+        disabled={disabled}
+        onChange={(rememberFound) => onChange({ ...step, rememberFound })}
+      />
       <TimingFields
         pollMs={step.pollMs}
         timeoutMs={step.timeoutMs}
@@ -193,7 +146,26 @@ export function IfForm({ step, onChange, disabled, env, timeoutHint }: IfFormPro
         target={env.target}
         scenarioId={env.scenarioId}
         disabled={disabled}
-        onChange={(condition) => onChange({ ...step, condition })}
+        onChange={(condition) =>
+          onChange({
+            ...step,
+            condition,
+            onFound: condition.kind === "imageFound" ? step.onFound : { kind: "none" },
+            rememberFound: conditionHasPoint(condition) ? step.rememberFound : false,
+          })
+        }
+      />
+      <OnFoundFields
+        conditionKind={step.condition.kind}
+        onFound={step.onFound}
+        disabled={disabled}
+        onChange={(onFound) => onChange({ ...step, onFound })}
+      />
+      <RememberFoundField
+        condition={step.condition}
+        checked={step.rememberFound}
+        disabled={disabled}
+        onChange={(rememberFound) => onChange({ ...step, rememberFound })}
       />
       <TimingFields
         pollMs={step.pollMs}
@@ -284,7 +256,21 @@ export function LoopForm({ step, onChange, disabled, env }: StepFormProps<LoopSt
           target={env.target}
           scenarioId={env.scenarioId}
           disabled={disabled}
-          onChange={(condition) => onChange({ ...step, mode: { kind: "while", condition } })}
+          onChange={(condition) =>
+            onChange({
+              ...step,
+              mode: { kind: "while", condition },
+              rememberFound: conditionHasPoint(condition) ? step.rememberFound : false,
+            })
+          }
+        />
+      ) : null}
+      {mode.kind === "while" ? (
+        <RememberFoundField
+          condition={mode.condition}
+          checked={step.rememberFound}
+          disabled={disabled}
+          onChange={(rememberFound) => onChange({ ...step, rememberFound })}
         />
       ) : null}
       <Field label={t("steps.fields.loopPause")}>
@@ -294,6 +280,232 @@ export function LoopForm({ step, onChange, disabled, env }: StepFormProps<LoopSt
           onChange={(pauseBetween) => onChange({ ...step, pauseBetween })}
         />
       </Field>
+    </>
+  );
+}
+
+function RememberFoundField({
+  condition,
+  checked,
+  disabled,
+  onChange,
+}: {
+  condition: WaitStep["condition"];
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useT();
+  if (!conditionHasPoint(condition)) {
+    return null;
+  }
+  return (
+    <div className="inspector-check">
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        label={t("steps.fields.rememberFound")}
+        title={t("steps.fields.rememberFoundHint")}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
+function OnFoundFields({
+  conditionKind,
+  onFound,
+  disabled,
+  onChange,
+}: {
+  conditionKind: WaitStep["condition"]["kind"];
+  onFound: OnFound;
+  disabled: boolean;
+  onChange: (onFound: OnFound) => void;
+}) {
+  const translator = useT();
+  const { t } = translator;
+  const hasOffset = onFound.kind === "click" && (onFound.offsetX !== 0 || onFound.offsetY !== 0);
+  const [offsetOpen, setOffsetOpen] = useState(hasOffset);
+  if (conditionKind !== "imageFound") {
+    return null;
+  }
+  const button = onFound.kind === "click" ? onFound.button : "left";
+  const offsetX = onFound.kind === "click" ? onFound.offsetX : 0;
+  const offsetY = onFound.kind === "click" ? onFound.offsetY : 0;
+  const jitter = onFound.kind === "click" ? onFound.jitter : 0;
+  const choice: FoundChoice = onFound.kind === "none" ? "none" : offsetOpen || hasOffset ? "offset" : "center";
+  const foundOptions: Array<Option<FoundChoice>> = [
+    { value: "none", label: t("steps.fields.onFoundNone") },
+    { value: "center", label: t("steps.fields.onFoundCenter") },
+    { value: "offset", label: t("steps.fields.onFoundOffset") },
+  ];
+  const setChoice = (next: FoundChoice) => {
+    switch (next) {
+      case "none":
+        setOffsetOpen(false);
+        onChange({ kind: "none" });
+        break;
+      case "center":
+        setOffsetOpen(false);
+        onChange({ kind: "click", button, offsetX: 0, offsetY: 0, jitter });
+        break;
+      case "offset":
+        setOffsetOpen(true);
+        onChange({ kind: "click", button, offsetX, offsetY, jitter });
+        break;
+      default: {
+        const unreachable: never = next;
+        throw new Error(`Unknown choice: ${String(unreachable)}`);
+      }
+    }
+  };
+  return (
+    <>
+      <Field label={t("steps.fields.onFound")}>
+        <Select value={choice} options={foundOptions} disabled={disabled} onChange={setChoice} />
+        {onFound.kind === "click" ? (
+          <Select
+            value={onFound.button}
+            options={mouseButtonOptions(translator)}
+            disabled={disabled}
+            title={t("steps.fields.button")}
+            onChange={(nextButton) => onChange({ ...onFound, button: nextButton })}
+          />
+        ) : null}
+      </Field>
+      {onFound.kind === "click" && choice === "offset" ? (
+        <Field label={t("steps.fields.offset")} hint={t("steps.fields.offsetHint")}>
+          <label className="position-input-axis">
+            <span className="pause-input-word">{t("steps.fields.offsetX")}</span>
+            <NumberInput value={onFound.offsetX} disabled={disabled} onChange={(next) => onChange({ ...onFound, offsetX: next })} />
+          </label>
+          <label className="position-input-axis">
+            <span className="pause-input-word">{t("steps.fields.offsetY")}</span>
+            <NumberInput
+              value={onFound.offsetY}
+              suffix={t("steps.fields.px")}
+              disabled={disabled}
+              onChange={(next) => onChange({ ...onFound, offsetY: next })}
+            />
+          </label>
+        </Field>
+      ) : null}
+      {onFound.kind === "click" ? <JitterField value={onFound.jitter} disabled={disabled} onChange={(next) => onChange({ ...onFound, jitter: next })} /> : null}
+    </>
+  );
+}
+
+function JitterField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  const { t } = useT();
+  return (
+    <Field label={t("steps.fields.jitter")} hint={t("steps.fields.jitterHint")}>
+      <NumberInput
+        value={value}
+        min={0}
+        max={MAX_JITTER}
+        suffix={t("steps.fields.px")}
+        disabled={disabled}
+        invalid={value < 0 || value > MAX_JITTER}
+        onChange={onChange}
+      />
+    </Field>
+  );
+}
+
+export function ClickImageForm({ step, onChange, disabled, env }: StepFormProps<ClickImageStep>) {
+  const translator: Translator = useT();
+  const { t } = translator;
+  const actions: Array<Option<ClickAction>> = [
+    { value: "click", label: t("steps.clickActions.click") },
+    { value: "double", label: t("steps.clickActions.double") },
+  ];
+  return (
+    <>
+      <ImageConditionFields
+        value={{ kind: "imageFound", template: step.template, area: step.area, threshold: step.threshold }}
+        mode={env.mode}
+        target={env.target}
+        scenarioId={env.scenarioId}
+        disabled={disabled}
+        onChange={(image) => onChange({ ...step, template: image.template, area: image.area, threshold: image.threshold })}
+      />
+      <Field label={t("steps.fields.button")}>
+        <Select
+          value={step.button}
+          options={mouseButtonOptions(translator)}
+          disabled={disabled}
+          onChange={(button) => onChange({ ...step, button })}
+        />
+      </Field>
+      <Field label={t("steps.fields.action")}>
+        <Select value={step.action} options={actions} disabled={disabled} onChange={(action) => onChange({ ...step, action })} />
+      </Field>
+      <Field label={t("steps.fields.offset")} hint={t("steps.fields.offsetHint")}>
+        <label className="position-input-axis">
+          <span className="pause-input-word">{t("steps.fields.offsetX")}</span>
+          <NumberInput value={step.offsetX} disabled={disabled} onChange={(offsetX) => onChange({ ...step, offsetX })} />
+        </label>
+        <label className="position-input-axis">
+          <span className="pause-input-word">{t("steps.fields.offsetY")}</span>
+          <NumberInput
+            value={step.offsetY}
+            suffix={t("steps.fields.px")}
+            disabled={disabled}
+            onChange={(offsetY) => onChange({ ...step, offsetY })}
+          />
+        </label>
+      </Field>
+      <JitterField value={step.jitter} disabled={disabled} onChange={(jitter) => onChange({ ...step, jitter })} />
+      <TimingFields
+        pollMs={step.pollMs}
+        timeoutMs={step.timeoutMs}
+        timeoutHint={t("steps.fields.waitTimeoutHint")}
+        disabled={disabled}
+        onPoll={(pollMs) => onChange({ ...step, pollMs })}
+        onTimeout={(timeoutMs) => onChange({ ...step, timeoutMs })}
+      />
+      <div className="inspector-check">
+        <Checkbox
+          checked={step.untilGone}
+          disabled={disabled}
+          label={t("steps.fields.untilGone")}
+          title={t("steps.fields.untilGoneHint")}
+          onChange={(untilGone) => onChange({ ...step, untilGone })}
+        />
+      </div>
+      {step.untilGone ? (
+        <>
+          <Field label={t("steps.fields.untilGoneTries")}>
+            <NumberInput
+              value={step.untilGoneTries}
+              min={1}
+              max={MAX_UNTIL_GONE_TRIES}
+              disabled={disabled}
+              invalid={step.untilGoneTries < 1 || step.untilGoneTries > MAX_UNTIL_GONE_TRIES}
+              onChange={(untilGoneTries) => onChange({ ...step, untilGoneTries })}
+            />
+          </Field>
+          <Field label={t("steps.fields.gonePause")}>
+            <NumberInput
+              value={step.gonePauseMs}
+              min={0}
+              suffix={t("common.ms")}
+              disabled={disabled}
+              invalid={step.gonePauseMs < 0}
+              onChange={(gonePauseMs) => onChange({ ...step, gonePauseMs })}
+            />
+          </Field>
+        </>
+      ) : null}
     </>
   );
 }

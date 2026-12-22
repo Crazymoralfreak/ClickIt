@@ -28,6 +28,20 @@ const PARALLEL_FROM_POSITIONS: usize = 400_000;
 const MAX_SEARCH_THREADS: usize = 2;
 /// Around the first match, the best position within this many pixels is taken.
 const REFINE_RADIUS: i32 = 2;
+/// Pixels of the template that stand out most, compared before anything else.
+const SALIENT_POINTS: usize = 32;
+/// After this many of them a place that shows none of the drawing is dropped already.
+const SALIENT_FIRST: usize = 8;
+/// A template whose colours spread less than this (standard deviation, per
+/// channel) is one flat colour: there is no drawing on it to compare.
+const FLAT_SPREAD: f64 = 2.0;
+/// Below this average difference from the mean colour the salient pixels tell nothing for sure.
+const SALIENT_CONTRAST: f64 = 24.0;
+/// Share of the template's own colour changes a place needs to be looked at closely.
+const MIN_CHANGE_SHARE: f64 = 0.4;
+
+/// Says about a screen point that a match centred there does not count.
+pub type SkipPoint<'a> = &'a (dyn Fn(i32, i32) -> bool + Sync);
 
 /// Pixels of a screen rectangle: BGRA, row by row from the top.
 pub struct Frame {
@@ -228,17 +242,100 @@ struct Matcher<'a> {
     sample_budget: u64,
     /// Largest sum of channel differences over the whole template that still counts as a match.
     full_budget: u64,
+    /// Template pixels that differ most from its mean colour. A plain area of
+    /// the background colour is wrong exactly there.
+    salient: Vec<(i32, i32)>,
+    /// Largest difference over the first `SALIENT_FIRST` of them, and over all.
+    salient_budgets: (u64, u64),
+    /// Sum of the template per channel.
+    sums: [u64; 3],
+    /// Spread of the template around its mean colour, all channels together; `None` for a flat one.
+    energy: Option<f64>,
+    /// Smallest correlation with the template that counts as the same drawing.
+    min_correlation: f64,
+    skip: SkipPoint<'a>,
+}
+
+/// A place that passed every check.
+#[derive(Clone, Copy)]
+struct Match {
+    /// Sum of channel differences.
+    difference: u64,
+    /// How well the drawing agrees, -1..=1; 1 for a flat template.
+    correlation: f64,
 }
 
 impl Matcher<'_> {
-    fn new<'a>(frame: &'a Frame, template: &'a Template, threshold: f64) -> Matcher<'a> {
+    fn new<'a>(frame: &'a Frame, template: &'a Template, threshold: f64, skip: SkipPoint<'a>) -> Matcher<'a> {
         let allowed_mean = (1.0 - threshold.clamp(0.0, 1.0)) * 255.0;
         let samples = sample_points(template.width, template.height);
         let channels = template.width as f64 * template.height as f64 * 3.0;
         // The samples are a small part of the picture, so they get slack: a real
         // match may be worse than average exactly where the samples sit.
         let sample_budget = ((allowed_mean * 3.0 + 12.0) * samples.len() as f64 * 3.0) as u64;
-        Matcher { frame, template, samples, sample_budget, full_budget: (allowed_mean * channels) as u64 }
+        let mut sums = [0u64; 3];
+        let mut squares = 0u64;
+        for pixel in template.data.chunks_exact(3) {
+            for (sum, &value) in sums.iter_mut().zip(pixel) {
+                *sum += u64::from(value);
+                squares += u64::from(value) * u64::from(value);
+            }
+        }
+        let count = channels / 3.0;
+        let energy = squares as f64 - sums.iter().map(|&sum| sum as f64 * sum as f64 / count).sum::<f64>();
+        let energy = (energy > FLAT_SPREAD * FLAT_SPREAD * channels).then_some(energy);
+        let (salient, salient_budgets) = if energy.is_some() {
+            salient_points(template, sums.map(|sum| sum as f64 / count))
+        } else {
+            (Vec::new(), (0, 0))
+        };
+        Matcher {
+            frame,
+            template,
+            samples,
+            sample_budget,
+            full_budget: (allowed_mean * channels) as u64,
+            salient,
+            salient_budgets,
+            sums,
+            energy,
+            min_correlation: 2.0 * threshold.clamp(0.0, 1.0) - 1.0 - 1e-6,
+            skip,
+        }
+    }
+
+    /// Correlation of the drawing at a position with the template: 1 for the
+    /// same one whatever the brightness, about 0 for a plain or a foreign area.
+    fn correlation(&self, left: i32, top: i32, energy: f64) -> f64 {
+        let width = self.template.width as usize;
+        let mut sums = [0u64; 3];
+        let mut squares = 0u64;
+        let mut products = 0u64;
+        for dy in 0..self.template.height as usize {
+            let f = ((top as usize + dy) * self.frame.rect.width as usize + left as usize) * 4;
+            let t = dy * width * 3;
+            let frame_row = &self.frame.data[f..f + width * 4];
+            let template_row = &self.template.data[t..t + width * 3];
+            for (frame, template) in frame_row.chunks_exact(4).zip(template_row.chunks_exact(3)) {
+                for channel in 0..3 {
+                    let value = u64::from(frame[2 - channel]);
+                    sums[channel] += value;
+                    squares += value * value;
+                    products += value * u64::from(template[channel]);
+                }
+            }
+        }
+        let count = f64::from(self.template.width) * f64::from(self.template.height);
+        let mut spread = squares as f64;
+        let mut shared = products as f64;
+        for channel in 0..3 {
+            spread -= sums[channel] as f64 * sums[channel] as f64 / count;
+            shared -= sums[channel] as f64 * self.sums[channel] as f64 / count;
+        }
+        if spread < 1.0 {
+            return 0.0;
+        }
+        shared / (spread * energy).sqrt()
     }
 
     fn difference_at(&self, left: i32, top: i32, dx: i32, dy: i32) -> u64 {
@@ -251,8 +348,15 @@ impl Matcher<'_> {
             + u64::from(frame[0].abs_diff(template[2]))
     }
 
-    /// Sum of channel differences at a position, `None` once it is over the budget.
-    fn score(&self, left: i32, top: i32) -> Option<u64> {
+    /// The match at a position, `None` when the colours or the drawing differ too much.
+    fn score(&self, left: i32, top: i32) -> Option<Match> {
+        let mut sum = 0u64;
+        for (at, &(dx, dy)) in self.salient.iter().enumerate() {
+            sum += self.difference_at(left, top, dx, dy);
+            if sum > self.salient_budgets.1 || (at < SALIENT_FIRST && sum > self.salient_budgets.0) {
+                return None;
+            }
+        }
         let mut sum = 0u64;
         for &(dx, dy) in &self.samples {
             sum += self.difference_at(left, top, dx, dy);
@@ -276,7 +380,20 @@ impl Matcher<'_> {
                 return None;
             }
         }
-        Some(sum)
+        let correlation = self.energy.map_or(1.0, |energy| self.correlation(left, top, energy));
+        if correlation < self.min_correlation {
+            return None;
+        }
+        let x = self.frame.rect.x + left + self.template.width / 2;
+        let y = self.frame.rect.y + top + self.template.height / 2;
+        (!(self.skip)(x, y)).then_some(Match { difference: sum, correlation })
+    }
+
+    /// Similarity of a match, 0..=1: the worse of the colours and the drawing.
+    fn similarity(&self, found: Match) -> f64 {
+        let channels = f64::from(self.template.width) * f64::from(self.template.height) * 3.0;
+        let colours = 1.0 - found.difference as f64 / (channels * 255.0);
+        colours.min((1.0 + found.correlation.min(1.0)) / 2.0)
     }
 
     /// First match in rows `rows`, scanning left to right, top to bottom.
@@ -434,6 +551,40 @@ fn window_bound(frame: &Integral, template: &Blocks, left: i32, top: i32, scale:
     sum
 }
 
+/// Sum of colour changes between neighbours in a row, the way `Gradient` counts them.
+fn changes_of_template(template: &Template) -> u64 {
+    template
+        .data
+        .chunks_exact(template.width as usize * 3)
+        .flat_map(|row| row.iter().zip(&row[3..]))
+        .map(|(left, right)| u64::from(left.abs_diff(*right)))
+        .sum()
+}
+
+/// Pixels picked evenly from the sixteenth that differs most from the mean
+/// colour, and the largest differences that may still be the same picture:
+/// over the first `SALIENT_FIRST` of them and over all.
+fn salient_points(template: &Template, mean: [f64; 3]) -> (Vec<(i32, i32)>, (u64, u64)) {
+    let mut points: Vec<(f64, usize)> = template
+        .data
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(at, pixel)| (pixel.iter().zip(mean).map(|(&value, mean)| (f64::from(value) - mean).abs()).sum(), at))
+        .collect();
+    points.sort_by(|a, b| b.0.total_cmp(&a.0));
+    points.truncate(points.len().div_ceil(16));
+    let step = points.len().div_ceil(SALIENT_POINTS);
+    let picked: Vec<_> = points.into_iter().step_by(step).collect();
+    let total: f64 = picked.iter().map(|(deviation, _)| deviation).sum();
+    if total < SALIENT_CONTRAST * 3.0 * picked.len() as f64 {
+        return (Vec::new(), (0, 0));
+    }
+    let first: f64 = picked.iter().take(SALIENT_FIRST).map(|(deviation, _)| deviation).sum();
+    let width = template.width as usize;
+    let points = picked.into_iter().map(|(_, at)| ((at % width) as i32, (at / width) as i32)).collect();
+    (points, ((first * 0.9) as u64, (total * 0.75) as u64))
+}
+
 /// A grid of up to 5x5 points spread over the template.
 fn sample_points(width: i32, height: i32) -> Vec<(i32, i32)> {
     let axis = |size: i32| -> Vec<i32> {
@@ -444,35 +595,45 @@ fn sample_points(width: i32, height: i32) -> Vec<(i32, i32)> {
     ys.iter().flat_map(|&y| xs.iter().map(move |&x| (x, y))).collect()
 }
 
-/// Looks for `template` inside `frame`. Similarity of a position is
-/// `1 - mean absolute channel difference / 255`; the first position that reaches
-/// `threshold` is refined to the best one nearby. Returns the top-left corner
-/// of the match in frame coordinates.
-pub fn find_template(frame: &Frame, template: &Template, threshold: f64) -> Option<(i32, i32)> {
-    find_template_scored(frame, template, threshold).map(|(place, _)| place)
-}
-
-/// `find_template` together with the similarity of the match, 0..=1.
-pub fn find_template_scored(frame: &Frame, template: &Template, threshold: f64) -> Option<((i32, i32), f64)> {
+/// Looks for `template` inside `frame` and returns the top-left corner of the
+/// match in frame coordinates with its similarity, 0..=1.
+///
+/// Similarity is the worse of two numbers. The first is `1 - mean channel
+/// difference / 255`. On its own it takes any dark area for a small icon on a
+/// dark background, so the second one compares the drawing: `(1 + correlation) / 2`.
+/// The first position that reaches `threshold` is refined to the best one
+/// nearby. Places whose centre `skip` names are passed over.
+pub fn find_template_scored(
+    frame: &Frame,
+    template: &Template,
+    threshold: f64,
+    skip: SkipPoint,
+) -> Option<((i32, i32), f64)> {
     let last_left = frame.rect.width - template.width;
     let last_top = frame.rect.height - template.height;
     if last_left < 0 || last_top < 0 {
         return None;
     }
-    let matcher = Matcher::new(frame, template, threshold);
+    let matcher = Matcher::new(frame, template, threshold, skip);
     let first = find_first(&matcher, last_left, last_top)?;
     let mut best = (first, matcher.score(first.0, first.1)?);
-    for top in (first.1 - REFINE_RADIUS).max(0)..=(first.1 + REFINE_RADIUS).min(last_top) {
-        for left in (first.0 - REFINE_RADIUS).max(0)..=(first.0 + REFINE_RADIUS).min(last_left) {
-            if let Some(score) = matcher.score(left, top) {
-                if score < best.1 {
-                    best = ((left, top), score);
+    // The first place that passes may be a few pixels off; walk to where the difference is smallest.
+    loop {
+        let from = best.0;
+        for top in (from.1 - REFINE_RADIUS).max(0)..=(from.1 + REFINE_RADIUS).min(last_top) {
+            for left in (from.0 - REFINE_RADIUS).max(0)..=(from.0 + REFINE_RADIUS).min(last_left) {
+                if let Some(found) = matcher.score(left, top) {
+                    if found.difference < best.1.difference {
+                        best = ((left, top), found);
+                    }
                 }
             }
         }
+        if best.0 == from {
+            break;
+        }
     }
-    let channels = template.width as f64 * template.height as f64 * 3.0;
-    Some((best.0, 1.0 - best.1 as f64 / (channels * 255.0)))
+    Some((best.0, matcher.similarity(best.1)))
 }
 
 fn find_first(matcher: &Matcher, last_left: i32, last_top: i32) -> Option<(i32, i32)> {
@@ -493,11 +654,18 @@ fn find_first_coarse(matcher: &Matcher, last_left: i32, last_top: i32, scale: i3
     let budget = matcher.full_budget;
     let width = matcher.template.width;
     let height = matcher.template.height;
+    let min_changes = match matcher.energy {
+        Some(_) => (changes_of_template(matcher.template) as f64 * MIN_CHANGE_SHARE) as u64,
+        None => 0,
+    };
     for top in 0..=last_top {
         let mut left = 0;
         while left <= last_left {
             let bound = window_bound(&sums, &template, left, top, scale, budget);
-            if bound <= budget && matcher.score(left, top).is_some() {
+            if bound <= budget
+                && gradient.shift(left, top, width, height) >= min_changes
+                && matcher.score(left, top).is_some()
+            {
                 return Some((left, top));
             }
             if bound > budget {
@@ -552,6 +720,10 @@ pub fn png_data_url(path: &Path) -> AppResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn find_template(frame: &Frame, template: &Template, threshold: f64) -> Option<(i32, i32)> {
+        find_template_scored(frame, template, threshold, &|_, _| false).map(|(place, _)| place)
+    }
 
     /// Deterministic noise so that only one position can match.
     fn noise(width: i32, height: i32, seed: u64) -> Vec<(u8, u8, u8)> {
@@ -686,6 +858,61 @@ mod tests {
         assert_eq!(find_template(&frame, &template, 0.9), None);
         let elapsed = started.elapsed();
         assert!(elapsed.as_millis() < 250, "search took {elapsed:?}");
+    }
+
+    /// A small light drawing on a dark background, like the icons of a dark theme.
+    fn dark_screen_with_icon(width: i32, height: i32, at: (i32, i32)) -> Vec<(u8, u8, u8)> {
+        let mut pixels = vec![(18u8, 18, 20); (width * height) as usize];
+        for y in 0..14 {
+            for x in 0..12 {
+                if y < 3 || x % 4 != 1 {
+                    pixels[((at.1 + 19 + y) * width + at.0 + 22 + x) as usize] = (235, 235, 235);
+                }
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn a_plain_dark_area_is_not_taken_for_a_small_icon_on_a_dark_background() {
+        let (width, height) = (400, 300);
+        let pixels = dark_screen_with_icon(width, height, (240, 190));
+        let template = cut(&pixels, width, Rect { x: 240, y: 190, width: 57, height: 52 });
+        let frame = frame_of(width, height, &pixels);
+        let (place, score) = find_template_scored(&frame, &template, 0.9, &|_, _| false).unwrap();
+        assert_eq!(place, (240, 190));
+        assert!(score > 0.999);
+        let empty = frame_of(width, height, &vec![(18, 18, 20); (width * height) as usize]);
+        assert_eq!(find_template(&empty, &template, 0.8), None);
+    }
+
+    #[test]
+    fn an_icon_on_a_highlighted_button_is_still_found_at_its_place() {
+        let (width, height) = (400, 300);
+        let pixels = dark_screen_with_icon(width, height, (240, 190));
+        let template = cut(&pixels, width, Rect { x: 240, y: 190, width: 57, height: 52 });
+        let lighter: Vec<_> = pixels
+            .iter()
+            .map(|&(r, g, b)| (r.saturating_add(16), g.saturating_add(16), b.saturating_add(16)))
+            .collect();
+        assert_eq!(find_template(&frame_of(width, height, &lighter), &template, 0.9), Some((240, 190)));
+    }
+
+    #[test]
+    fn a_skipped_copy_gives_way_to_the_next_one() {
+        let (width, height) = (400, 300);
+        let mut pixels = dark_screen_with_icon(width, height, (20, 30));
+        for (pixel, other) in pixels.iter_mut().zip(dark_screen_with_icon(width, height, (240, 190))) {
+            *pixel = (*pixel).max(other);
+        }
+        let template = cut(&pixels, width, Rect { x: 240, y: 190, width: 57, height: 52 });
+        let frame = frame_of(width, height, &pixels);
+        assert_eq!(find_template(&frame, &template, 0.9), Some((20, 30)));
+        let own_window = |x: i32, y: i32| x < 200 && y < 150;
+        assert_eq!(
+            find_template_scored(&frame, &template, 0.9, &own_window).map(|(place, _)| place),
+            Some((240, 190))
+        );
     }
 
     #[test]

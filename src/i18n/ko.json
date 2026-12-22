@@ -151,7 +151,11 @@
     "commandTimeout": "명령이 주어진 시간 안에 끝나지 않아 중지되었습니다 (단계 {step})",
     "commandStartFailed": "명령을 시작하지 못했습니다 (단계 {step}): {message}",
     "commandsDisabled": "시나리오에 \"명령\" 단계가 있지만 명령 실행이 꺼져 있습니다. 설정에서 켜세요.",
-    "commandsDeclined": "새 명령을 시나리오에 저장하는 것이 허용되지 않았습니다: ClickIt 창의 질문이 거부되었거나 응답이 없었습니다"
+    "commandsDeclined": "새 명령을 시나리오에 저장하는 것이 허용되지 않았습니다: ClickIt 창의 질문이 거부되었거나 응답이 없었습니다",
+    "foundClickNoPoint": "찾은 위치를 클릭하지 못했습니다. 조건에 점이 없습니다(단계 {step})",
+    "foundPointMissing": "단계가 찾은 점을 요청하지만 아직 기억된 점이 없습니다(단계 {step})",
+    "imageTimeout": "제한 시간 안에 이미지를 찾지 못했습니다(단계 {step}). 캡처: {path}",
+    "imageStillThere": "반복 클릭 뒤에도 이미지가 남아 있었습니다(단계 {step})"
   },
   "issues": {
     "nameEmpty": "이름이 비어 있습니다",
@@ -209,7 +213,11 @@
     "callOtherWindow": "실행할 시나리오가 다른 창을 지정합니다. 이 시나리오의 창에서 동작합니다.",
     "callInvalid": "실행할 시나리오에 오류가 있습니다",
     "commandEmpty": "시작할 대상이 지정되지 않았습니다",
-    "commandTooLong": "명령이 너무 깁니다: 경로, 인수, 폴더는 합쳐서 최대 2,000자, 스크립트 텍스트는 최대 20,000자입니다"
+    "commandTooLong": "명령이 너무 깁니다: 경로, 인수, 폴더는 합쳐서 최대 2,000자, 스크립트 텍스트는 최대 20,000자입니다",
+    "jitterRange": "흩어짐은 0에서 100픽셀 사이여야 합니다",
+    "rememberFoundNotAllowed": "좌표는 픽셀이나 찾은 이미지에만 기억할 수 있습니다",
+    "clickImageAction": "이미지 클릭은 한 번 클릭과 두 번 클릭을 지원합니다",
+    "untilGoneTriesRange": "시도 횟수는 1에서 100 사이여야 합니다"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "명령 출력 (\"{name}\", 단계 {step}):\n{output}",
       "commandPassed": "\"{name}\"에서 명령이 실패했지만 시나리오는 계속됩니다: {reason}",
       "commandsImported": "시나리오 \"{name}\"을(를) 명령과 함께 가져왔습니다: {count}",
-      "harnessCommands": "어시스턴트가 시나리오 \"{name}\"에 새 명령을 저장했습니다: {count}"
+      "harnessCommands": "어시스턴트가 시나리오 \"{name}\"에 새 명령을 저장했습니다: {count}",
+      "foundImage": "단계 {step}: {x}, {y}에서 이미지 발견, 유사도 {score} %",
+      "foundPixel": "단계 {step}: 픽셀이 {x}, {y}에서 일치",
+      "foundClick": "단계 {step}: {x}, {y} 클릭",
+      "timeoutShot": "단계 {step}: 검색 영역을 {path}에 저장"
     },
     "sources": {
       "manual": "수동",
@@ -385,7 +397,8 @@
       "loop": "반복 (루프)",
       "breakLoop": "반복 종료",
       "stop": "시나리오 중지",
-      "command": "명령"
+      "command": "명령",
+      "clickImage": "이미지 클릭"
     },
     "buttons": {
       "left": "왼쪽",
@@ -421,7 +434,8 @@
       "cursor": "커서 위치",
       "point": "좌표",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "찾은 점"
     },
     "summary": {
       "clickClick": "{where} {button} 클릭",
@@ -457,7 +471,11 @@
       "commandProgram": "시작: {command}",
       "commandCmd": "cmd 스크립트: {text}",
       "commandPowerShell": "PowerShell 스크립트: {text}",
-      "commandEmpty": "명령이 지정되지 않았습니다"
+      "commandEmpty": "명령이 지정되지 않았습니다",
+      "foundPoint": "찾은 점, 오프셋 {x}, {y}",
+      "atFound": "찾은 점에서, 오프셋 {x}, {y}",
+      "clickImage": "이미지 클릭 {template}",
+      "clickImageEmpty": "이미지 클릭(템플릿 없음)"
     },
     "fields": {
       "pauseAfter": "단계 후 대기",
@@ -506,7 +524,15 @@
       "stopInfo": "\"중지\" 버튼과 같은 방식으로 시나리오를 끝냅니다.",
       "pauseAfterBlock": "블록 후 대기",
       "repeatBlock": "블록 반복",
-      "repeatBlockHint": "블록 후 대기는 마지막 반복 뒤에 한 번만 적용됩니다."
+      "repeatBlockHint": "블록 후 대기는 마지막 반복 뒤에 한 번만 적용됩니다.",
+      "jitter": "흩어짐",
+      "jitterHint": "이 반지름의 원 안에서 클릭 위치를 무작위로 옮깁니다. 0이면 옮기지 않습니다.",
+      "rememberFound": "좌표 기억",
+      "rememberFoundHint": "이후 단계가 찾은 점에서 클릭, 이동, 스크롤할 수 있습니다.",
+      "untilGone": "이미지가 사라질 때까지 클릭",
+      "untilGoneHint": "클릭한 뒤 같은 이미지를 다시 찾습니다. 사라지면 단계가 성공합니다.",
+      "untilGoneTries": "시도 한도",
+      "gonePause": "시도 사이 대기"
     },
     "keyInput": {
       "listening": "키를 누르세요…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "단계와 대기",
       "list": "시나리오는 순서대로 실행되는 단계의 목록입니다: 클릭, 커서 이동, 끌기, 스크롤, 키, 텍스트 입력, 명령, 대기, 조건 대기.",
-      "pause": "단계 뒤에는 밀리초 단위의 대기를 둘 수 있습니다: 고정 값 또는 \"부터–까지\" 범위."
+      "pause": "단계 뒤에는 밀리초 단위의 대기를 둘 수 있습니다: 고정 값 또는 \"부터–까지\" 범위.",
+      "clickImage": "「이미지 클릭」 단계는 그림을 기다렸다가 가운데를 클릭하고 점을 기억합니다. 그림이 없으면 기다리고, 제한 시간이 지나면 시나리오를 멈춥니다."
     },
     "cycles": {
       "title": "반복과 루프",
@@ -869,7 +896,11 @@
       "timing": "확인에는 확인 간격과 제한 시간이 있습니다.",
       "timeoutZero": "\"조건 대기\" 단계에서 제한 시간이 0이면 시나리오가 중지될 때까지 기다립니다. \"만약\" 블록에서 제한 시간이 0이면 즉시 한 번만 확인합니다.",
       "template": "이미지 템플릿은 화면 배율과 테마에 묶여 있습니다. 이 값이 바뀌면 템플릿을 다시 캡처하세요.",
-      "area": "검색 영역을 지정하면 이미지 확인이 빨라집니다."
+      "area": "검색 영역을 지정하면 이미지 확인이 빨라집니다.",
+      "remember": "대기, 만약, 동안, 가로채기에서 「좌표 기억」을 켤 수 있습니다. 그러면 클릭, 이동, 끌기, 스크롤이 찾은 점을 쓸 수 있습니다.",
+      "clickFound": "대기와 만약은 찾은 이미지의 가운데를 클릭하거나 오프셋으로 클릭할 수 있고, 무작위 흩어짐도 넣을 수 있습니다.",
+      "untilGone": "「이미지가 사라질 때까지 클릭」은 그림이 남아 있는 동안 클릭을 반복하며, 시도 한도를 넘기지 않습니다.",
+      "timeoutShot": "제한 시간 안에 이미지를 찾지 못하면 ClickIt이 검색 영역 캡처를 시나리오 폴더에 저장하고 경로를 일지에 적습니다."
     },
     "commands": {
       "title": "명령",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "만약 / 아니면",
-      "text": "\"만약\" 블록은 조건을 확인합니다. 조건이 충족되면 \"예\" 분기의 단계가, 그렇지 않으면 \"아니요\" 분기의 단계가 실행됩니다."
+      "text": "\"만약\" 블록은 조건을 확인합니다. 조건이 충족되면 \"예\" 분기의 단계가, 그렇지 않으면 \"아니요\" 분기의 단계가 실행됩니다. \"이미지 찾음\"이면 먼저 찾은 그림을 클릭할 수 있습니다."
     },
     "recording": {
       "title": "녹화",
@@ -1181,7 +1212,8 @@
       "colorNone": "색상 없음",
       "collapsed": "프레임을 블록 하나로 접기",
       "lastPasses": "마지막 실행의 통과 횟수: {count}",
-      "lastPort": "마지막 출력: \"{port}\""
+      "lastPort": "마지막 출력: \"{port}\"",
+      "lastFound": "찾은 점: {x}, {y}"
     },
     "palette": {
       "hint": "클릭하거나 캔버스로 끌어다 놓으세요.",

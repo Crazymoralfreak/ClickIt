@@ -1,19 +1,20 @@
 // Forms of the steps that send input or pause: click, move, drag, scroll, key, text, pause.
 
 import { useT, type Translator } from "../../i18n";
-import type {
-  ClickAction,
-  ClickStep,
-  DragStep,
-  KeyAction,
-  KeyStep,
-  MouseButton,
-  MoveStep,
-  PauseStep,
-  ScrollDirection,
-  ScrollStep,
-  Step,
-  TextStep,
+import {
+  MAX_JITTER,
+  type ClickAction,
+  type ClickStep,
+  type DragStep,
+  type KeyAction,
+  type KeyStep,
+  type MouseButton,
+  type MoveStep,
+  type PauseStep,
+  type ScrollDirection,
+  type ScrollStep,
+  type Step,
+  type TextStep,
 } from "../../types/scenario";
 import { Checkbox, Field, NumberInput, PauseInput, Select, type Option } from "../../ui";
 import type { EditorEnv } from "./editorContext";
@@ -69,6 +70,17 @@ export function ClickForm({ step, onChange, disabled, env }: StepFormProps<Click
           allowCursor
           disabled={disabled}
           onChange={(position) => onChange({ ...step, position })}
+        />
+      </Field>
+      <Field label={t("steps.fields.jitter")} hint={t("steps.fields.jitterHint")}>
+        <NumberInput
+          value={step.jitter}
+          min={0}
+          max={MAX_JITTER}
+          suffix={t("steps.fields.px")}
+          disabled={disabled}
+          invalid={step.jitter < 0 || step.jitter > MAX_JITTER}
+          onChange={(jitter) => onChange({ ...step, jitter })}
         />
       </Field>
     </>

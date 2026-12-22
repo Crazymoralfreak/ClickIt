@@ -30,7 +30,7 @@ export function builtinFragment(id: BuiltinSnippet, mode: ScenarioMode): Fragmen
         throw new Error("Not a wait block");
       }
       return {
-        nodes: [{ ...wait, onFound: { kind: "click", button: "left", offsetX: 0, offsetY: 0 } }],
+        nodes: [{ ...wait, onFound: { kind: "click", button: "left", offsetX: 0, offsetY: 0, jitter: 0 } }],
         edges: [],
       };
     }

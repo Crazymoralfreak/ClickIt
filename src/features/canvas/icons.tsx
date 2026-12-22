@@ -11,6 +11,12 @@ const SHAPES: Record<NodeType, ReactNode> = {
       <path d="M4 2.5v9l2.6-2.2 1.7 3.9 1.6-.7-1.7-3.8 3.3-.3z" />
     </>
   ),
+  clickImage: (
+    <>
+      <rect x="1.5" y="2.5" width="8" height="7" rx="1" />
+      <path d="M4 2.5v9l2.6-2.2 1.7 3.9 1.6-.7-1.7-3.8 3.3-.3z" />
+    </>
+  ),
   move: (
     <>
       <path d="M8 1.5v13M1.5 8h13" />

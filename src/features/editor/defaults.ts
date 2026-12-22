@@ -2,6 +2,7 @@
 
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
+  DEFAULT_UNTIL_GONE_TRIES,
   type CommandRun,
   type CommandSpec,
   type Condition,
@@ -18,6 +19,7 @@ import { newStepId } from "./tree";
 /** Order of the "Add step" menu. */
 export const STEP_TYPES: ReadonlyArray<StepType> = [
   "click",
+  "clickImage",
   "move",
   "drag",
   "scroll",
@@ -99,6 +101,26 @@ export function switchCondition(current: Condition, kind: ConditionKind, mode: S
   return defaultCondition(kind, mode);
 }
 
+/** Whether a successful look at this condition can yield a screen point. */
+export function conditionHasPoint(condition: Condition): boolean {
+  switch (condition.kind) {
+    case "pixel":
+    case "imageFound":
+      return true;
+    case "all":
+    case "any":
+      return condition.items.some(conditionHasPoint);
+    case "imageGone":
+    case "window":
+    case "process":
+      return false;
+    default: {
+      const unreachable: never = condition;
+      throw new Error(`Unknown condition: ${String(unreachable)}`);
+    }
+  }
+}
+
 export function emptyCommandRun(kind: CommandRun["kind"]): CommandRun {
   switch (kind) {
     case "program":
@@ -127,7 +149,25 @@ export function createStep(type: StepType, mode: ScenarioMode): Step {
   const base = { id: newStepId(), enabled: true, pauseAfter: noPause() };
   switch (type) {
     case "click":
-      return { ...base, type, button: "left", action: "click", position: { kind: "cursor" } };
+      return { ...base, type, button: "left", action: "click", position: { kind: "cursor" }, jitter: 0 };
+    case "clickImage":
+      return {
+        ...base,
+        type,
+        template: "",
+        area: { kind: "screen" },
+        threshold: DEFAULT_THRESHOLD,
+        button: "left",
+        action: "click",
+        offsetX: 0,
+        offsetY: 0,
+        jitter: 0,
+        pollMs: DEFAULT_POLL_MS,
+        timeoutMs: DEFAULT_WAIT_TIMEOUT_MS,
+        untilGone: false,
+        untilGoneTries: DEFAULT_UNTIL_GONE_TRIES,
+        gonePauseMs: DEFAULT_POLL_MS,
+      };
     case "move":
       return { ...base, type, position: pointFor(mode) };
     case "drag":
@@ -155,6 +195,7 @@ export function createStep(type: StepType, mode: ScenarioMode): Step {
         timeoutMs: DEFAULT_WAIT_TIMEOUT_MS,
         onTimeout: "stop",
         onFound: { kind: "none" },
+        rememberFound: false,
       };
     case "if":
       return {
@@ -165,9 +206,11 @@ export function createStep(type: StepType, mode: ScenarioMode): Step {
         timeoutMs: 0,
         thenSteps: [],
         elseSteps: [],
+        onFound: { kind: "none" },
+        rememberFound: false,
       };
     case "loop":
-      return { ...base, type, mode: { kind: "count", times: 2 }, pauseBetween: noPause(), steps: [] };
+      return { ...base, type, mode: { kind: "count", times: 2 }, pauseBetween: noPause(), steps: [], rememberFound: false };
     case "breakLoop":
       return { ...base, type };
     case "stop":

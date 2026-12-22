@@ -630,6 +630,25 @@ impl Store {
         remove_files(&self.unused_templates(None));
     }
 
+    /// PNG files saved when an image search ran out of time.
+    pub fn timeout_shots(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for id in self.scenario_ids() {
+            let Ok(entries) = fs::read_dir(self.scenario_dir(&id)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if name.starts_with("timeout-") && name.ends_with(".png") {
+                    out.push(entry.path());
+                }
+            }
+        }
+        out
+    }
+
     // Cleanup
 
     /// Files a "Clear" button of the settings removes. The kinds that are not
@@ -637,7 +656,11 @@ impl Store {
     pub fn cleanup_files(&self, kind: CleanupKind) -> Vec<PathBuf> {
         let existing = |paths: Vec<PathBuf>| paths.into_iter().filter(|path| path.is_file()).collect();
         match kind {
-            CleanupKind::Journal => existing(vec![self.journal_path(), self.journal_prev_path()]),
+            CleanupKind::Journal => {
+                let mut files: Vec<PathBuf> = existing(vec![self.journal_path(), self.journal_prev_path()]);
+                files.extend(self.timeout_shots());
+                files
+            }
             CleanupKind::Chats => files_in(&self.chats_dir(), &|_| true),
             CleanupKind::Templates => self.unused_templates(Some(FRESH_TEMPLATE)),
             CleanupKind::Backups => existing(
@@ -841,6 +864,7 @@ mod tests {
             timeout_ms: 0,
             on_timeout: OnTimeout::Stop,
             on_found: OnFound::None,
+            remember_found: false,
         })
     }
 
@@ -1014,7 +1038,13 @@ mod tests {
         store.save_scenario(&to).unwrap();
         touch(&store, &from.id, "tpl-a.png");
         let condition = Condition::ImageFound { template: "tpl-a.png".into(), area: Area::Screen, threshold: 0.9 };
-        let node = Node::new(NodeKind::Branch { condition, poll_ms: 200, timeout_ms: 0 });
+        let node = Node::new(NodeKind::Branch {
+            condition,
+            poll_ms: 200,
+            timeout_ms: 0,
+            on_found: OnFound::None,
+            remember_found: false,
+        });
 
         let saved = store.save_snippet(&from.id, "Check", vec![node], vec![]).unwrap();
         // The snippet does not depend on the scenario it was taken from.

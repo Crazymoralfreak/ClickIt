@@ -151,7 +151,11 @@
     "commandTimeout": "Komut verilen sürede bitmedi ve durduruldu (adım {step})",
     "commandStartFailed": "Komut başlatılamadı (adım {step}): {message}",
     "commandsDisabled": "Senaryoda bir \"Komut\" adımı var ve komut çalıştırma kapalı. Ayarlardan açın.",
-    "commandsDeclined": "Yeni komutların senaryoya kaydedilmesine izin verilmedi: ClickIt penceresindeki soru reddedildi veya yanıtlanmadı"
+    "commandsDeclined": "Yeni komutların senaryoya kaydedilmesine izin verilmedi: ClickIt penceresindeki soru reddedildi veya yanıtlanmadı",
+    "foundClickNoPoint": "Bulunan yere tıklanmadı: koşulun noktası yok (adım {step})",
+    "foundPointMissing": "Adım bulunan noktayı istiyor, ama henüz hiçbiri hatırlanmadı (adım {step})",
+    "imageTimeout": "Görüntü zaman aşımından önce bulunamadı (adım {step}). Görüntü: {path}",
+    "imageStillThere": "Yinelenen tıklamalardan sonra görüntü hâlâ duruyordu (adım {step})"
   },
   "issues": {
     "nameEmpty": "Ad boş",
@@ -209,7 +213,11 @@
     "callOtherWindow": "Çalıştırdığı senaryo başka bir pencereyi adlandırıyor. Bu senaryonun penceresinde çalışacak.",
     "callInvalid": "Çalıştırdığı senaryoda hatalar var",
     "commandEmpty": "Başlatılacak bir şey girilmedi",
-    "commandTooLong": "Komut çok uzun: yol, bağımsız değişkenler ve klasör en fazla 2.000 karakter, betik metni en fazla 20.000 karakter tutabilir"
+    "commandTooLong": "Komut çok uzun: yol, bağımsız değişkenler ve klasör en fazla 2.000 karakter, betik metni en fazla 20.000 karakter tutabilir",
+    "jitterRange": "Saçılma 0 ile 100 piksel arasında olmalı",
+    "rememberFoundNotAllowed": "Koordinatlar yalnızca bir piksel veya bulunan görüntü için hatırlanabilir",
+    "clickImageAction": "Görüntüye tıklama tek ve çift tıklamayı destekler",
+    "untilGoneTriesRange": "Deneme sayısı 1 ile 100 arasında olmalı"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Komut çıktısı (\"{name}\", adım {step}):\n{output}",
       "commandPassed": "\"{name}\" içinde bir komut başarısız oldu, senaryo devam ediyor: {reason}",
       "commandsImported": "\"{name}\" senaryosu komutlarla içe aktarıldı: {count}",
-      "harnessCommands": "Asistan \"{name}\" senaryosuna yeni komutlar kaydetti: {count}"
+      "harnessCommands": "Asistan \"{name}\" senaryosuna yeni komutlar kaydetti: {count}",
+      "foundImage": "Adım {step}: görüntü {x}, {y} noktasında bulundu, benzerlik {score} %",
+      "foundPixel": "Adım {step}: piksel {x}, {y} noktasında uydu",
+      "foundClick": "Adım {step}: {x}, {y} noktasına tıklandı",
+      "timeoutShot": "Adım {step}: arama alanı {path} konumuna kaydedildi"
     },
     "sources": {
       "manual": "elle",
@@ -385,7 +397,8 @@
       "loop": "Tekrarla (döngü)",
       "breakLoop": "Döngüden çık",
       "stop": "Senaryoyu durdur",
-      "command": "Komut"
+      "command": "Komut",
+      "clickImage": "Görüntüye tıkla"
     },
     "buttons": {
       "left": "Sol",
@@ -421,7 +434,8 @@
       "cursor": "İmlecin olduğu yer",
       "point": "Koordinatlar",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Bulunan nokta"
     },
     "summary": {
       "clickClick": "{button} tıklama {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Başlat: {command}",
       "commandCmd": "cmd betiği: {text}",
       "commandPowerShell": "PowerShell betiği: {text}",
-      "commandEmpty": "Komut girilmedi"
+      "commandEmpty": "Komut girilmedi",
+      "foundPoint": "bulunan, kayma {x}, {y}",
+      "atFound": "bulunan noktada, kayma {x}, {y}",
+      "clickImage": "Görüntüye tıkla {template}",
+      "clickImageEmpty": "Görüntüye tıkla (şablon yok)"
     },
     "fields": {
       "pauseAfter": "Adımdan sonra bekleme",
@@ -506,7 +524,15 @@
       "stopInfo": "Senaryoyu \"Durdur\" düğmesiyle aynı şekilde bitirir.",
       "pauseAfterBlock": "Bloktan sonra bekleme",
       "repeatBlock": "Bloğu tekrarla",
-      "repeatBlockHint": "Bloktan sonraki bekleme, son tekrardan sonra bir kez uygulanır."
+      "repeatBlockHint": "Bloktan sonraki bekleme, son tekrardan sonra bir kez uygulanır.",
+      "jitter": "Saçılma",
+      "jitterHint": "Tıklamanın bu yarıçaptaki daire içinde rastgele kayması. 0 saçılma yok demektir.",
+      "rememberFound": "Koordinatları hatırla",
+      "rememberFoundHint": "Sonraki adımlar bulunan noktada tıklayabilir, taşıyabilir veya kaydırabilir.",
+      "untilGone": "Görüntü kaybolana kadar tıkla",
+      "untilGoneHint": "Tıklamadan sonra aynı görüntü yeniden aranır. Görüntü kaybolunca adım başarılı olur.",
+      "untilGoneTries": "Deneme sınırı",
+      "gonePause": "Denemeler arası duraklama"
     },
     "keyInput": {
       "listening": "Bir tuşa basın…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Adımlar ve beklemeler",
       "list": "Senaryo, sırayla çalışan adımların listesidir: tıklama, imleç hareketi, sürükleme, kaydırma, tuş, yazılan metin, komut, bekleme, bir koşulu bekleme.",
-      "pause": "Bir adımın ardından milisaniye cinsinden bir bekleme gelebilir: sabit veya bir \"en az–en çok\" aralığı."
+      "pause": "Bir adımın ardından milisaniye cinsinden bir bekleme gelebilir: sabit veya bir \"en az–en çok\" aralığı.",
+      "clickImage": "«Görüntüye tıkla» adımı resmi bekler, merkezine tıklar ve noktayı hatırlar. Resim yokken adım bekler; zaman aşımı senaryoyu durdurur."
     },
     "cycles": {
       "title": "Tekrarlar ve döngüler",
@@ -869,7 +896,11 @@
       "timing": "Bir denetimin yoklama aralığı ve zaman aşımı vardır.",
       "timeoutZero": "\"Bir koşulu bekle\" adımında 0 zaman aşımı, senaryo durdurulana kadar beklemek demektir. \"Eğer\" bloğunda 0 zaman aşımı, hemen tek bir denetim demektir.",
       "template": "Görüntü şablonu ekran ölçeğine ve temaya bağlıdır. Bunlar değişirse şablonu yeniden yakalayın.",
-      "area": "Arama alanı, görüntü denetimini hızlandırır."
+      "area": "Arama alanı, görüntü denetimini hızlandırır.",
+      "remember": "Bekle, Eğer, İken ve Yakalama «Koordinatları hatırla» seçeneğini açabilir. Sonra tıklama, taşıma, sürükleme ve kaydırma bulunan noktayı kullanabilir.",
+      "clickFound": "Bekle ve Eğer, bulunan görüntünün merkezine veya kaydırmayla tıklayabilir; rastgele saçılma da eklenebilir.",
+      "untilGone": "«Görüntü kaybolana kadar tıkla» resim durduğu sürece tıklamayı yineler, deneme sınırına kadar.",
+      "timeoutShot": "Görüntü zaman aşımından önce bulunamazsa ClickIt arama alanının görüntüsünü senaryo klasörüne kaydeder ve yolu günlüğe yazar."
     },
     "commands": {
       "title": "Komutlar",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "Eğer / değilse",
-      "text": "\"Eğer\" bloğu bir koşulu denetler. Koşul sağlanırsa \"Evet\" dalının adımları, aksi halde \"Hayır\" dalının adımları çalışır."
+      "text": "\"Eğer\" bloğu bir koşulu denetler. Koşul sağlanırsa \"Evet\" dalının adımları, aksi halde \"Hayır\" dalının adımları çalışır. \"Görüntü bulundu\" için önce eşleşmeye tıklayabilir."
     },
     "recording": {
       "title": "Kayıt",
@@ -1181,7 +1212,8 @@
       "colorNone": "Renk yok",
       "collapsed": "Çerçeveyi tek bir bloğa daralt",
       "lastPasses": "Son çalıştırmadaki geçişler: {count}",
-      "lastPort": "Son çıkış: \"{port}\""
+      "lastPort": "Son çıkış: \"{port}\"",
+      "lastFound": "Bulunan nokta: {x}, {y}"
     },
     "palette": {
       "hint": "Tıklayın veya tuvale sürükleyin.",

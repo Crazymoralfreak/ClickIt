@@ -113,6 +113,7 @@ pub fn check_now(mode: ScenarioMode, window: &WindowTarget, condition: &Conditio
                 (Position::Client { x, y }, Some(client)) => (client.x + *x, client.y + *y),
                 (Position::Client { .. }, None) => return Err(AppError::new("invalid")),
                 (Position::Cursor, _) => input::cursor_pos(),
+                (Position::Found { .. }, _) => return Err(AppError::new("invalid")),
             };
             let actual = screen::pixel(x, y)?;
             let wanted = parse_color(color).ok_or_else(|| AppError::new("invalid"))?;
@@ -125,7 +126,7 @@ pub fn check_now(mode: ScenarioMode, window: &WindowTarget, condition: &Conditio
             let template = Template::load(&dir.join(template))?;
             let rect = area_rect(area, screen::virtual_screen(), client).ok_or_else(|| AppError::new("captureFailed"))?;
             let frame = screen::capture(rect)?;
-            let found = screen::find_template_scored(&frame, &template, *threshold);
+            let found = screen::find_template_scored(&frame, &template, *threshold, &target::own_window_at);
             if let Some(((left, top), score)) = found {
                 let x = frame.rect.x + left + template.width / 2;
                 let y = frame.rect.y + top + template.height / 2;
@@ -139,7 +140,7 @@ pub fn check_now(mode: ScenarioMode, window: &WindowTarget, condition: &Conditio
                 result.would_match_at = LOWER_THRESHOLDS
                     .iter()
                     .filter(|lower| **lower < *threshold)
-                    .find_map(|lower| screen::find_template_scored(&frame, &template, *lower))
+                    .find_map(|lower| screen::find_template_scored(&frame, &template, *lower, &target::own_window_at))
                     .map(|(_, score)| score);
             }
             result.found = Some(found.is_some());

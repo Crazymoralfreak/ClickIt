@@ -151,7 +151,11 @@
     "commandTimeout": "Polecenie nie zakończyło się w wyznaczonym czasie i zostało zatrzymane (krok {step})",
     "commandStartFailed": "Nie udało się uruchomić polecenia (krok {step}): {message}",
     "commandsDisabled": "Scenariusz zawiera krok „Polecenie”, a uruchamianie poleceń jest wyłączone. Włącz je w ustawieniach.",
-    "commandsDeclined": "Zapisanie nowych poleceń w scenariuszu nie zostało dozwolone: pytanie w oknie ClickIt zostało odrzucone lub pozostało bez odpowiedzi"
+    "commandsDeclined": "Zapisanie nowych poleceń w scenariuszu nie zostało dozwolone: pytanie w oknie ClickIt zostało odrzucone lub pozostało bez odpowiedzi",
+    "foundClickNoPoint": "Kliknięcie w znalezione miejsce nie zostało wykonane: warunek nie ma punktu (krok {step})",
+    "foundPointMissing": "Krok żąda znalezionego punktu, ale żaden nie został jeszcze zapamiętany (krok {step})",
+    "imageTimeout": "Nie znaleziono obrazu przed limitem czasu (krok {step}). Zrzut: {path}",
+    "imageStillThere": "Obraz nadal był widoczny po powtarzanych kliknięciach (krok {step})"
   },
   "issues": {
     "nameEmpty": "Pusta nazwa",
@@ -209,7 +213,11 @@
     "callOtherWindow": "Uruchamiany scenariusz wskazuje inne okno. Zadziała w oknie tego scenariusza.",
     "callInvalid": "Uruchamiany scenariusz zawiera błędy",
     "commandEmpty": "Nie podano, co uruchomić",
-    "commandTooLong": "Polecenie jest zbyt długie: ścieżka, argumenty i folder zajmują do 2000 znaków, tekst skryptu do 20 000"
+    "commandTooLong": "Polecenie jest zbyt długie: ścieżka, argumenty i folder zajmują do 2000 znaków, tekst skryptu do 20 000",
+    "jitterRange": "Rozrzut musi wynosić od 0 do 100 pikseli",
+    "rememberFoundNotAllowed": "Współrzędne można zapamiętać tylko dla piksela albo znalezionego obrazu",
+    "clickImageAction": "Kliknięcie w obraz obsługuje zwykłe i podwójne kliknięcie",
+    "untilGoneTriesRange": "Liczba prób musi wynosić od 1 do 100"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Wynik polecenia („{name}”, krok {step}):\n{output}",
       "commandPassed": "Polecenie w „{name}” zakończyło się błędem, scenariusz trwa dalej: {reason}",
       "commandsImported": "Scenariusz „{name}” zaimportowano z poleceniami: {count}",
-      "harnessCommands": "Asystent zapisał nowe polecenia w scenariuszu „{name}”: {count}"
+      "harnessCommands": "Asystent zapisał nowe polecenia w scenariuszu „{name}”: {count}",
+      "foundImage": "Krok {step}: znaleziono obraz w punkcie {x}, {y}, podobieństwo {score} %",
+      "foundPixel": "Krok {step}: piksel pasował w punkcie {x}, {y}",
+      "foundClick": "Krok {step}: kliknięcie w punkcie {x}, {y}",
+      "timeoutShot": "Krok {step}: zapisano obszar wyszukiwania w {path}"
     },
     "sources": {
       "manual": "ręcznie",
@@ -385,7 +397,8 @@
       "loop": "Powtarzaj (pętla)",
       "breakLoop": "Wyjdź z pętli",
       "stop": "Zatrzymaj scenariusz",
-      "command": "Polecenie"
+      "command": "Polecenie",
+      "clickImage": "Kliknięcie w obraz"
     },
     "buttons": {
       "left": "Lewy",
@@ -421,7 +434,8 @@
       "cursor": "W miejscu kursora",
       "point": "Współrzędne",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Znaleziony punkt"
     },
     "summary": {
       "clickClick": "Kliknięcie: {button}, {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Uruchom: {command}",
       "commandCmd": "Skrypt cmd: {text}",
       "commandPowerShell": "Skrypt PowerShell: {text}",
-      "commandEmpty": "Nie podano polecenia"
+      "commandEmpty": "Nie podano polecenia",
+      "foundPoint": "znalezione, przesunięcie {x}, {y}",
+      "atFound": "w znalezionym punkcie, przesunięcie {x}, {y}",
+      "clickImage": "Kliknięcie w obraz {template}",
+      "clickImageEmpty": "Kliknięcie w obraz (brak wzorca)"
     },
     "fields": {
       "pauseAfter": "Pauza po kroku",
@@ -506,7 +524,15 @@
       "stopInfo": "Kończy scenariusz tak samo jak przycisk „Zatrzymaj”.",
       "pauseAfterBlock": "Pauza po bloku",
       "repeatBlock": "Powtórz blok",
-      "repeatBlockHint": "Pauza po bloku jest stosowana raz, po ostatnim powtórzeniu."
+      "repeatBlockHint": "Pauza po bloku jest stosowana raz, po ostatnim powtórzeniu.",
+      "jitter": "Rozrzut",
+      "jitterHint": "Losowe przesunięcie kliknięcia w kole o tym promieniu. 0 oznacza brak rozrzutu.",
+      "rememberFound": "Zapamiętaj współrzędne",
+      "rememberFoundHint": "Kolejne kroki będą mogły kliknąć, przesunąć albo przewinąć w znalezionym punkcie.",
+      "untilGone": "Klikać, aż obraz zniknie",
+      "untilGoneHint": "Po kliknięciu ten sam obraz jest szukany ponownie. Krok kończy się powodzeniem, gdy obraz zniknie.",
+      "untilGoneTries": "Limit prób",
+      "gonePause": "Pauza między próbami"
     },
     "keyInput": {
       "listening": "Naciśnij klawisz…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Kroki i pauzy",
       "list": "Scenariusz to lista kroków wykonywanych po kolei: kliknięcie, przesunięcie kursora, przeciągnięcie, przewinięcie, klawisz, wpisany tekst, polecenie, pauza, oczekiwanie na warunek.",
-      "pause": "Po kroku może następować pauza w milisekundach: dokładna albo zakres „od–do”."
+      "pause": "Po kroku może następować pauza w milisekundach: dokładna albo zakres „od–do”.",
+      "clickImage": "Krok „Kliknięcie w obraz” czeka na obraz, klika w jego środek i zapamiętuje punkt. Dopóki obrazu nie ma, krok czeka; limit czasu zatrzymuje scenariusz."
     },
     "cycles": {
       "title": "Powtórzenia i pętle",
@@ -869,7 +896,11 @@
       "timing": "Sprawdzanie ma odstęp odpytywania i limit czasu.",
       "timeoutZero": "Limit czasu 0 w kroku „Czekaj na warunek” oznacza czekanie, aż scenariusz zostanie zatrzymany. Limit czasu 0 w bloku „Jeśli” oznacza jedno sprawdzenie od razu.",
       "template": "Wzorzec obrazu jest powiązany ze skalą ekranu i motywem. Przechwyć wzorzec ponownie, jeśli się zmienią.",
-      "area": "Obszar wyszukiwania przyspiesza sprawdzanie obrazu."
+      "area": "Obszar wyszukiwania przyspiesza sprawdzanie obrazu.",
+      "remember": "Oczekiwanie, Jeśli, Dopóki i Przechwycenie mogą włączyć „Zapamiętaj współrzędne”. Wtedy kliknięcie, przesunięcie, przeciąganie i przewijanie mogą użyć znalezionego punktu.",
+      "clickFound": "Oczekiwanie i Jeśli mogą kliknąć środek znalezionego obrazu albo kliknąć z przesunięciem, także z losowym rozrzutem.",
+      "untilGone": "„Klikać, aż obraz zniknie” powtarza kliknięcie, dopóki obraz jest na miejscu, nie więcej niż limit prób.",
+      "timeoutShot": "Jeśli obraz nie zostanie znaleziony przed limitem czasu, ClickIt zapisuje zrzut obszaru wyszukiwania w folderze scenariusza i wpisuje ścieżkę do dziennika."
     },
     "commands": {
       "title": "Polecenia",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "Jeśli / w przeciwnym razie",
-      "text": "Blok „Jeśli” sprawdza warunek. Jeśli jest spełniony, wykonują się kroki gałęzi „Tak”, w przeciwnym razie kroki gałęzi „Nie”."
+      "text": "Blok „Jeśli” sprawdza warunek. Jeśli jest spełniony, wykonują się kroki gałęzi „Tak”, w przeciwnym razie kroki gałęzi „Nie”. Przy „obraz znaleziony” może najpierw kliknąć trafienie."
     },
     "recording": {
       "title": "Nagrywanie",
@@ -1181,7 +1212,8 @@
       "colorNone": "Bez koloru",
       "collapsed": "Zwiń ramkę w jeden blok",
       "lastPasses": "Przebiegi w ostatnim uruchomieniu: {count}",
-      "lastPort": "Ostatnie wyjście: „{port}”"
+      "lastPort": "Ostatnie wyjście: „{port}”",
+      "lastFound": "Znaleziony punkt: {x}, {y}"
     },
     "palette": {
       "hint": "Kliknij lub przeciągnij na kanwę.",

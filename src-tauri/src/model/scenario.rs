@@ -64,7 +64,7 @@ impl WindowTarget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Position {
     /// Wherever the cursor is when the step runs.
     Cursor,
@@ -72,6 +72,13 @@ pub enum Position {
     Absolute { x: i32, y: i32 },
     /// Pixels from the top-left corner of the target client area ("Window" mode).
     Client { x: i32, y: i32 },
+    /// The last point a condition or a "click on image" step remembered, plus an offset.
+    Found {
+        #[serde(default)]
+        offset_x: i32,
+        #[serde(default)]
+        offset_y: i32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -193,15 +200,27 @@ pub enum OnTimeout {
     Continue,
 }
 
-/// What a "Wait" step does once an image has been found.
+/// What a "Wait" or "If" step does once an image has been found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum OnFound {
     #[default]
     None,
     /// Click at the centre of the match plus the offset in pixels.
-    Click { button: MouseButton, offset_x: i32, offset_y: i32 },
+    Click {
+        button: MouseButton,
+        offset_x: i32,
+        offset_y: i32,
+        #[serde(default)]
+        jitter: i32,
+    },
 }
+
+/// Largest random shift of a click, in pixels.
+pub const MAX_JITTER: i32 = 100;
+/// How many times "click until gone" presses before it gives up.
+pub const DEFAULT_UNTIL_GONE_TRIES: i64 = 10;
+pub const MAX_UNTIL_GONE_TRIES: i64 = 100;
 
 /// Repeat of a single input or pause step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,7 +334,35 @@ pub enum OnFailure {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum StepKind {
-    Click { button: MouseButton, action: ClickAction, position: Position },
+    Click {
+        button: MouseButton,
+        action: ClickAction,
+        position: Position,
+        #[serde(default)]
+        jitter: i32,
+    },
+    /// Finds an image and clicks it. `timeout_ms == 0` waits until the run is stopped.
+    ClickImage {
+        template: String,
+        area: Area,
+        threshold: f64,
+        button: MouseButton,
+        action: ClickAction,
+        #[serde(default)]
+        offset_x: i32,
+        #[serde(default)]
+        offset_y: i32,
+        #[serde(default)]
+        jitter: i32,
+        poll_ms: i64,
+        timeout_ms: i64,
+        #[serde(default)]
+        until_gone: bool,
+        #[serde(default = "default_until_gone_tries")]
+        until_gone_tries: i64,
+        #[serde(default = "default_gone_pause_ms")]
+        gone_pause_ms: i64,
+    },
     Move { position: Position },
     Drag { button: MouseButton, from: Position, to: Position },
     Scroll { direction: ScrollDirection, notches: i64, position: Position },
@@ -337,6 +384,8 @@ pub enum StepKind {
         on_timeout: OnTimeout,
         #[serde(default)]
         on_found: OnFound,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// `timeout_ms == 0` checks the condition once, right away.
     If {
@@ -347,6 +396,10 @@ pub enum StepKind {
         then_steps: Vec<Step>,
         #[serde(default)]
         else_steps: Vec<Step>,
+        #[serde(default)]
+        on_found: OnFound,
+        #[serde(default)]
+        remember_found: bool,
     },
     Loop {
         mode: LoopMode,
@@ -354,6 +407,8 @@ pub enum StepKind {
         pause_between: Pause,
         #[serde(default)]
         steps: Vec<Step>,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// Leaves the nearest enclosing `Loop`.
     BreakLoop,
@@ -413,19 +468,57 @@ pub const DEFAULT_POLL_MS: i64 = 200;
 pub const DEFAULT_WAIT_TIMEOUT_MS: i64 = 10_000;
 pub const DEFAULT_THRESHOLD: f64 = 0.9;
 
+fn default_until_gone_tries() -> i64 {
+    DEFAULT_UNTIL_GONE_TRIES
+}
+
+fn default_gone_pause_ms() -> i64 {
+    DEFAULT_POLL_MS
+}
+
+impl Condition {
+    /// Whether a successful look can yield a screen point.
+    pub fn has_point(&self) -> bool {
+        match self {
+            Condition::Pixel { .. } | Condition::ImageFound { .. } => true,
+            Condition::All { items } | Condition::Any { items } => items.iter().any(Condition::has_point),
+            Condition::ImageGone { .. } | Condition::Window { .. } | Condition::Process { .. } => false,
+        }
+    }
+}
+
 impl StepKind {
     /// "Wait for the image", with a click on it or without, the way the editor makes it.
     pub fn wait_image(template: String, area: Area, click: bool) -> Self {
+        if click {
+            return Self::click_image(template, area);
+        }
         StepKind::Wait {
             condition: Condition::ImageFound { template, area, threshold: DEFAULT_THRESHOLD },
             poll_ms: DEFAULT_POLL_MS,
             timeout_ms: DEFAULT_WAIT_TIMEOUT_MS,
             on_timeout: OnTimeout::Stop,
-            on_found: if click {
-                OnFound::Click { button: MouseButton::Left, offset_x: 0, offset_y: 0 }
-            } else {
-                OnFound::None
-            },
+            on_found: OnFound::None,
+            remember_found: false,
+        }
+    }
+
+    /// Find the image and click its centre, the way recording Ctrl+F8 makes it.
+    pub fn click_image(template: String, area: Area) -> Self {
+        StepKind::ClickImage {
+            template,
+            area,
+            threshold: DEFAULT_THRESHOLD,
+            button: MouseButton::Left,
+            action: ClickAction::Click,
+            offset_x: 0,
+            offset_y: 0,
+            jitter: 0,
+            poll_ms: DEFAULT_POLL_MS,
+            timeout_ms: DEFAULT_WAIT_TIMEOUT_MS,
+            until_gone: false,
+            until_gone_tries: DEFAULT_UNTIL_GONE_TRIES,
+            gone_pause_ms: DEFAULT_POLL_MS,
         }
     }
 }
@@ -571,6 +664,12 @@ fn collect_templates(steps: &[Step], out: &mut Vec<String>) {
         let condition = match &step.kind {
             StepKind::Wait { condition, .. } | StepKind::If { condition, .. } => Some(condition),
             StepKind::Loop { mode: LoopMode::While { condition }, .. } => Some(condition),
+            StepKind::ClickImage { template, .. } => {
+                if !template.is_empty() {
+                    out.push(template.clone());
+                }
+                None
+            }
             _ => None,
         };
         if let Some(condition) = condition {
@@ -615,6 +714,7 @@ fn fill_empty_ids(steps: &mut [Step]) {
             | StepKind::Text { .. }
             | StepKind::Pause { .. }
             | StepKind::Wait { .. }
+            | StepKind::ClickImage { .. }
             | StepKind::BreakLoop
             | StepKind::Stop
             | StepKind::Command { .. } => {}
@@ -720,6 +820,7 @@ mod tests {
             mode: LoopMode::Forever,
             pause_between: Pause::default(),
             steps: vec![step.clone(), off],
+            remember_found: false,
         });
         let mut scenario = Scenario::new("t");
         scenario.steps = vec![plain, block.clone()];
@@ -743,15 +844,50 @@ mod tests {
         scenario.steps = vec![Step::new(StepKind::Loop {
             mode: LoopMode::While { condition: image("b.png") },
             pause_between: Pause::default(),
+            remember_found: false,
             steps: vec![Step::new(StepKind::If {
                 condition: image("a.png"),
                 poll_ms: 200,
                 timeout_ms: 0,
                 then_steps: vec![],
                 else_steps: vec![],
+                on_found: OnFound::None,
+                remember_found: false,
             })],
         })];
         assert_eq!(scenario.templates(), vec!["a.png".to_string(), "b.png".to_string()]);
         assert_eq!(scenario.step_count(), 2);
+    }
+
+    #[test]
+    fn click_image_found_position_and_until_gone_round_trip() {
+        let json = r#"{
+            "id": "s8", "type": "clickImage", "template": "btn.png",
+            "area": { "kind": "screen" }, "threshold": 0.9,
+            "button": "left", "action": "click",
+            "offsetX": 2, "offsetY": -1, "jitter": 4,
+            "pollMs": 200, "timeoutMs": 5000,
+            "untilGone": true, "untilGoneTries": 8, "gonePauseMs": 150
+        }"#;
+        let step: Step = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            step.kind,
+            StepKind::ClickImage { jitter: 4, until_gone: true, until_gone_tries: 8, .. }
+        ));
+        let found: Position = serde_json::from_str(r#"{ "kind": "found", "offsetX": 3, "offsetY": 4 }"#).unwrap();
+        assert_eq!(found, Position::Found { offset_x: 3, offset_y: 4 });
+        let click: OnFound =
+            serde_json::from_str(r#"{ "kind": "click", "button": "left", "offsetX": 0, "offsetY": 0 }"#).unwrap();
+        assert_eq!(click, OnFound::Click { button: MouseButton::Left, offset_x: 0, offset_y: 0, jitter: 0 });
+        let branch: Step = serde_json::from_str(
+            r#"{ "id": "s9", "type": "if", "condition": { "kind": "process", "name": "a.exe" },
+                "pollMs": 200, "timeoutMs": 0, "onFound": { "kind": "click", "button": "right", "offsetX": 1, "offsetY": 2, "jitter": 3 },
+                "rememberFound": true }"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            branch.kind,
+            StepKind::If { remember_found: true, on_found: OnFound::Click { jitter: 3, .. }, .. }
+        ));
     }
 }

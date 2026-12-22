@@ -17,6 +17,7 @@ import {
 import { Button, Checkbox, Field, NumberInput, PauseInput, Segmented, Select, TextInput, cx, type Option } from "../../ui";
 import { CommandFields } from "../editor/CommandFields";
 import { ConditionEditor } from "../editor/ConditionEditor";
+import { conditionHasPoint } from "../editor/defaults";
 import { useEditorEnv } from "../editor/editorContext";
 import { WindowPicker } from "../editor/WindowPicker";
 import { RepeatFields, StepOwnFields } from "../editor/StepForm";
@@ -105,6 +106,7 @@ function BlockFields({ node, onChange, disabled, scenarios }: BlockFieldsProps) 
     case "start":
       return <p className="step-form-info">{t("canvas.inspector.startInfo")}</p>;
     case "click":
+    case "clickImage":
     case "move":
     case "drag":
     case "scroll":
@@ -172,8 +174,25 @@ function BlockFields({ node, onChange, disabled, scenarios }: BlockFieldsProps) 
             target={env.target}
             scenarioId={env.scenarioId}
             disabled={disabled}
-            onChange={(condition) => onChange({ ...node, condition })}
+            onChange={(condition) =>
+              onChange({
+                ...node,
+                condition,
+                rememberFound: conditionHasPoint(condition) ? node.rememberFound : false,
+              })
+            }
           />
+          {conditionHasPoint(node.condition) ? (
+            <div className="inspector-check">
+              <Checkbox
+                checked={node.rememberFound}
+                disabled={disabled}
+                label={t("steps.fields.rememberFound")}
+                title={t("steps.fields.rememberFoundHint")}
+                onChange={(rememberFound) => onChange({ ...node, rememberFound })}
+              />
+            </div>
+          ) : null}
           <Field label={t("canvas.inspector.counterPause")}>
             <PauseInput
               value={node.pauseBetween}
@@ -247,8 +266,25 @@ function BlockFields({ node, onChange, disabled, scenarios }: BlockFieldsProps) 
             target={env.target}
             scenarioId={env.scenarioId}
             disabled={disabled}
-            onChange={(condition) => onChange({ ...node, condition })}
+            onChange={(condition) =>
+              onChange({
+                ...node,
+                condition,
+                rememberFound: conditionHasPoint(condition) ? node.rememberFound : false,
+              })
+            }
           />
+          {conditionHasPoint(node.condition) ? (
+            <div className="inspector-check">
+              <Checkbox
+                checked={node.rememberFound}
+                disabled={disabled}
+                label={t("steps.fields.rememberFound")}
+                title={t("steps.fields.rememberFoundHint")}
+                onChange={(rememberFound) => onChange({ ...node, rememberFound })}
+              />
+            </div>
+          ) : null}
           <Field
             label={t("canvas.inspector.interceptInterval")}
             hint={t("canvas.inspector.interceptHint")}
@@ -408,6 +444,9 @@ function BlockPanel({
             {live.passes > 0 ? <div>{t("canvas.inspector.lastPasses", { count: live.passes })}</div> : null}
             {live.outcome !== null ? (
               <div>{t("canvas.inspector.lastPort", { port: portLabel(node.type, live.outcome, translator) })}</div>
+            ) : null}
+            {live.found !== null ? (
+              <div>{t("canvas.inspector.lastFound", { x: live.found.x, y: live.found.y })}</div>
             ) : null}
             {stop !== null ? (
               <div className={cx(stop.outcome === "failed" && "inspector-trace-failed")}>
