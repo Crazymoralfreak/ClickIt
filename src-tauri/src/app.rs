@@ -1055,7 +1055,10 @@ impl Core {
             return Err(AppError::new(&code));
         }
         match kind {
-            CleanupKind::Journal => self.journal.clear(),
+            CleanupKind::Journal => {
+                self.journal.clear();
+                remove_files(&self.store.timeout_shots());
+            }
             CleanupKind::Chats => crate::agent::clear_chats(self)?,
             CleanupKind::Connections => crate::external::forget_closed(self)?,
             CleanupKind::Templates | CleanupKind::Leftovers => {

@@ -189,6 +189,8 @@ export interface RunTrace {
   outcomes: Record<string, Port>;
   /** Passes done and total of the counters that are in their body now. */
   counters: Record<string, [number, number]>;
+  /** Last point a block found, in virtual-screen pixels. */
+  found: Record<string, { x: number; y: number }>;
   /** Set by the last event of a run. */
   stop: TraceStop | null;
 }

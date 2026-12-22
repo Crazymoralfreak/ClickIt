@@ -234,6 +234,7 @@ mod tests {
             timeout_ms: 0,
             on_timeout: OnTimeout::Stop,
             on_found: OnFound::None,
+            remember_found: false,
         })];
         store.save_scenario(&scenario).unwrap();
         let template = store.template_path(&scenario.id, "tpl-1.png").unwrap();
@@ -325,6 +326,7 @@ mod tests {
             timeout_ms: 0,
             on_timeout: OnTimeout::Stop,
             on_found: OnFound::None,
+            remember_found: false,
         })];
         store.save_scenario(&callee).unwrap();
         image::RgbaImage::new(3, 2).save(store.template_path(&callee.id, "tpl-c.png").unwrap()).unwrap();

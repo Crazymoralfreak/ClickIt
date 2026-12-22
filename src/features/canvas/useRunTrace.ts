@@ -39,6 +39,8 @@ export interface NodeLive {
   inner: string | null;
   /** The run ended at this block, and how. */
   ended: RunFinished["outcome"] | null;
+  /** Last point this block found, in screen pixels. */
+  found: { x: number; y: number } | null;
 }
 
 export interface EdgeLive {
@@ -62,6 +64,7 @@ const IDLE_NODE: NodeLive = {
   repeatTotal: null,
   inner: null,
   ended: null,
+  found: null,
 };
 
 const IDLE_EDGE: EdgeLive = { passes: 0, flash: 0 };
@@ -172,6 +175,7 @@ export class TraceStore {
       repeatTotal: own ? status.stepRepeatTotal : null,
       inner: inside ? status.stepLabel : null,
       ended: trace.stop !== null && trace.stop.node === id ? trace.stop.outcome : null,
+      found: trace.found[id] ?? null,
     };
   }
 

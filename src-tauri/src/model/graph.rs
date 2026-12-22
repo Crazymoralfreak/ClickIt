@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use super::scenario::{
-    new_id, ClickAction, CommandSpec, Condition, KeyAction, LoopMode, Modifiers, MouseButton, OnFailure, OnFound,
+    new_id, Area, ClickAction, CommandSpec, Condition, KeyAction, LoopMode, Modifiers, MouseButton, OnFailure, OnFound,
     OnTimeout, Pause, Position, Repeat, ScrollDirection, Step, StepKind, WindowTarget,
 };
 
@@ -70,6 +70,30 @@ pub enum NodeKind {
         button: MouseButton,
         action: ClickAction,
         position: Position,
+        #[serde(default)]
+        jitter: i32,
+    },
+    /// Finds an image and clicks it. Outputs `next` and `timeout`, like a wait.
+    ClickImage {
+        template: String,
+        area: Area,
+        threshold: f64,
+        button: MouseButton,
+        action: ClickAction,
+        #[serde(default)]
+        offset_x: i32,
+        #[serde(default)]
+        offset_y: i32,
+        #[serde(default)]
+        jitter: i32,
+        poll_ms: i64,
+        timeout_ms: i64,
+        #[serde(default)]
+        until_gone: bool,
+        #[serde(default = "default_until_gone_tries")]
+        until_gone_tries: i64,
+        #[serde(default = "default_gone_pause_ms")]
+        gone_pause_ms: i64,
     },
     Move {
         position: Position,
@@ -106,12 +130,18 @@ pub enum NodeKind {
         timeout_ms: i64,
         #[serde(default)]
         on_found: OnFound,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// `timeout_ms == 0` checks the condition once, right away.
     Branch {
         condition: Condition,
         poll_ms: i64,
         timeout_ms: i64,
+        #[serde(default)]
+        on_found: OnFound,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// Lets the pass into `body` the given number of times, then into `done`.
     Counter {
@@ -127,6 +157,8 @@ pub enum NodeKind {
         until: bool,
         #[serde(default)]
         pause_between: Pause,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// Brings a window to the front. The run fails when it is not there.
     Focus {
@@ -143,6 +175,8 @@ pub enum NodeKind {
         condition: Condition,
         #[serde(default = "default_intercept_ms")]
         min_interval_ms: i64,
+        #[serde(default)]
+        remember_found: bool,
     },
     /// Starts a program or a script. A command that could not be started,
     /// ended with a code other than 0 or ran out of time leaves through
@@ -156,11 +190,19 @@ fn default_intercept_ms() -> i64 {
     DEFAULT_INTERCEPT_MS
 }
 
+fn default_until_gone_tries() -> i64 {
+    crate::model::scenario::DEFAULT_UNTIL_GONE_TRIES
+}
+
+fn default_gone_pause_ms() -> i64 {
+    crate::model::scenario::DEFAULT_POLL_MS
+}
+
 impl NodeKind {
     /// Outputs of the block, in the order the layout follows them.
     pub fn ports(&self) -> &'static [Port] {
         match self {
-            NodeKind::Wait { .. } => &[Port::Next, Port::Timeout],
+            NodeKind::Wait { .. } | NodeKind::ClickImage { .. } => &[Port::Next, Port::Timeout],
             NodeKind::Command { .. } => &[Port::Next, Port::Error],
             NodeKind::Branch { .. } => &[Port::Yes, Port::No],
             NodeKind::Counter { .. } | NodeKind::While { .. } => &[Port::Body, Port::Done],
@@ -196,7 +238,9 @@ impl NodeKind {
     /// The same action as a step of a list, for the blocks that have one.
     pub fn action(&self) -> Option<StepKind> {
         Some(match self.clone() {
-            NodeKind::Click { button, action, position } => StepKind::Click { button, action, position },
+            NodeKind::Click { button, action, position, jitter } => {
+                StepKind::Click { button, action, position, jitter }
+            }
             NodeKind::Move { position } => StepKind::Move { position },
             NodeKind::Drag { button, from, to } => StepKind::Drag { button, from, to },
             NodeKind::Scroll { direction, notches, position } => StepKind::Scroll { direction, notches, position },
@@ -206,6 +250,7 @@ impl NodeKind {
             NodeKind::Start
             | NodeKind::Stop
             | NodeKind::Wait { .. }
+            | NodeKind::ClickImage { .. }
             | NodeKind::Branch { .. }
             | NodeKind::Counter { .. }
             | NodeKind::While { .. }
@@ -230,7 +275,38 @@ impl NodeKind {
     /// expresses with links.
     fn from_step(kind: &StepKind) -> Option<NodeKind> {
         Some(match kind.clone() {
-            StepKind::Click { button, action, position } => NodeKind::Click { button, action, position },
+            StepKind::Click { button, action, position, jitter } => {
+                NodeKind::Click { button, action, position, jitter }
+            }
+            StepKind::ClickImage {
+                template,
+                area,
+                threshold,
+                button,
+                action,
+                offset_x,
+                offset_y,
+                jitter,
+                poll_ms,
+                timeout_ms,
+                until_gone,
+                until_gone_tries,
+                gone_pause_ms,
+            } => NodeKind::ClickImage {
+                template,
+                area,
+                threshold,
+                button,
+                action,
+                offset_x,
+                offset_y,
+                jitter,
+                poll_ms,
+                timeout_ms,
+                until_gone,
+                until_gone_tries,
+                gone_pause_ms,
+            },
             StepKind::Move { position } => NodeKind::Move { position },
             StepKind::Drag { button, from, to } => NodeKind::Drag { button, from, to },
             StepKind::Scroll { direction, notches, position } => NodeKind::Scroll { direction, notches, position },
@@ -238,8 +314,8 @@ impl NodeKind {
             StepKind::Text { text } => NodeKind::Text { text },
             StepKind::Pause { duration } => NodeKind::Pause { duration },
             StepKind::Stop => NodeKind::Stop,
-            StepKind::Wait { condition, poll_ms, timeout_ms, on_found, .. } => {
-                NodeKind::Wait { condition, poll_ms, timeout_ms, on_found }
+            StepKind::Wait { condition, poll_ms, timeout_ms, on_found, remember_found, .. } => {
+                NodeKind::Wait { condition, poll_ms, timeout_ms, on_found, remember_found }
             }
             StepKind::Command { command, .. } => NodeKind::Command { command },
             StepKind::If { .. } | StepKind::Loop { .. } | StepKind::BreakLoop => return None,
@@ -485,6 +561,11 @@ impl Graph {
         for node in &self.nodes {
             if let Some(condition) = node.kind.condition() {
                 condition.collect_templates(out);
+            }
+            if let NodeKind::ClickImage { template, .. } = &node.kind {
+                if !template.is_empty() {
+                    out.push(template.clone());
+                }
             }
         }
     }
@@ -868,18 +949,20 @@ impl Builder {
             node
         };
         let mut piece = match &step.kind {
-            StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps } => {
+            StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps, on_found, remember_found } => {
                 let id = self.add(named(NodeKind::Branch {
                     condition: condition.clone(),
                     poll_ms: *poll_ms,
                     timeout_ms: *timeout_ms,
+                    on_found: *on_found,
+                    remember_found: *remember_found,
                 }));
                 self.link(&mut open, &id);
                 let mut exits = self.chain(then_steps, vec![(id.clone(), Port::Yes)], breaks).open;
                 exits.extend(self.chain(else_steps, vec![(id.clone(), Port::No)], breaks).open);
                 Piece { entry: Some(id), open: exits }
             }
-            StepKind::Loop { mode: LoopMode::Count { times }, pause_between, steps } => {
+            StepKind::Loop { mode: LoopMode::Count { times }, pause_between, steps, .. } => {
                 let id = self.add(named(NodeKind::Counter { times: *times, pause_between: *pause_between }));
                 self.link(&mut open, &id);
                 let mut left = Vec::new();
@@ -888,11 +971,12 @@ impl Builder {
                 left.insert(0, (id.clone(), Port::Done));
                 Piece { entry: Some(id), open: left }
             }
-            StepKind::Loop { mode: LoopMode::While { condition }, pause_between, steps } => {
+            StepKind::Loop { mode: LoopMode::While { condition }, pause_between, steps, remember_found } => {
                 let id = self.add(named(NodeKind::While {
                     condition: condition.clone(),
                     until: false,
                     pause_between: *pause_between,
+                    remember_found: *remember_found,
                 }));
                 self.link(&mut open, &id);
                 let mut left = Vec::new();
@@ -901,7 +985,7 @@ impl Builder {
                 left.insert(0, (id.clone(), Port::Done));
                 Piece { entry: Some(id), open: left }
             }
-            StepKind::Loop { mode: LoopMode::Forever, pause_between, steps } => {
+            StepKind::Loop { mode: LoopMode::Forever, pause_between, steps, .. } => {
                 let mut left = Vec::new();
                 let body = self.chain(steps, open, &mut left);
                 let mut tail = body.open;
@@ -970,6 +1054,7 @@ mod tests {
             button: MouseButton::Left,
             action: ClickAction::Click,
             position: Position::Cursor,
+            jitter: 0,
         })
     }
 
@@ -984,11 +1069,12 @@ mod tests {
             timeout_ms: 1000,
             on_timeout,
             on_found: OnFound::None,
+            remember_found: false,
         })
     }
 
     fn looped(mode: LoopMode, steps: Vec<Step>) -> Step {
-        Step::new(StepKind::Loop { mode, pause_between: Pause::default(), steps })
+        Step::new(StepKind::Loop { mode, pause_between: Pause::default(), steps, remember_found: false })
     }
 
     fn index(graph: &Graph, id: &str) -> usize {
@@ -1106,6 +1192,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![click()],
             else_steps: vec![],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         let last = click();
         let last_id = last.id.clone();
@@ -1159,6 +1247,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![Step::new(StepKind::BreakLoop)],
             else_steps: vec![],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         let after = click();
         let after_id = after.id.clone();
@@ -1211,6 +1301,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![click()],
             else_steps: vec![click()],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         let graph = from_steps(&[branch]);
         let mut seen = HashSet::new();
@@ -1249,6 +1341,7 @@ mod tests {
             timeout_ms: 0,
             on_timeout: OnTimeout::Stop,
             on_found: OnFound::None,
+            remember_found: false,
         })]);
         let before: Vec<String> = graph.nodes.iter().map(|node| node.id.clone()).collect();
         graph.renew_ids();
@@ -1257,6 +1350,14 @@ mod tests {
         let mut templates = Vec::new();
         graph.collect_templates(&mut templates);
         assert_eq!(templates, vec!["a.png".to_string()]);
+    }
+
+    #[test]
+    fn a_click_image_step_becomes_a_block_with_a_timeout_output() {
+        let step = Step::new(StepKind::click_image("btn.png".into(), Area::Screen));
+        let graph = from_steps(&[step]);
+        assert!(matches!(graph.nodes[1].kind, NodeKind::ClickImage { .. }));
+        assert_eq!(graph.nodes[1].kind.ports(), &[Port::Next, Port::Timeout]);
     }
 
     #[test]
@@ -1288,6 +1389,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![click()],
             else_steps: vec![click()],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         let StepKind::If { then_steps, else_steps, .. } = &branch.kind else { unreachable!() };
         let both = vec![then_steps[0].id.clone(), else_steps[0].id.clone()];

@@ -151,7 +151,11 @@
     "commandTimeout": "The command did not end in the time it was given and was stopped (step {step})",
     "commandStartFailed": "The command could not be started (step {step}): {message}",
     "commandsDisabled": "The scenario has a \"Command\" step, and running commands is switched off. Switch it on in the settings.",
-    "commandsDeclined": "Saving new commands into the scenario was not allowed: the question in the ClickIt window was declined or not answered"
+    "commandsDeclined": "Saving new commands into the scenario was not allowed: the question in the ClickIt window was declined or not answered",
+    "foundClickNoPoint": "The click on the match was not made: the condition has no point (step {step})",
+    "foundPointMissing": "The step asks for the found point, but none has been remembered yet (step {step})",
+    "imageTimeout": "The image was not found before the timeout (step {step}). Shot: {path}",
+    "imageStillThere": "The image was still there after the repeated clicks (step {step})"
   },
   "issues": {
     "nameEmpty": "Empty name",
@@ -209,7 +213,11 @@
     "callOtherWindow": "The scenario it runs names another window. It will work in the window of this scenario.",
     "callInvalid": "The scenario it runs has errors",
     "commandEmpty": "Nothing to start is given",
-    "commandTooLong": "The command is too long: the path, the arguments and the folder take up to 2,000 characters, a script text up to 20,000"
+    "commandTooLong": "The command is too long: the path, the arguments and the folder take up to 2,000 characters, a script text up to 20,000",
+    "jitterRange": "The scatter must be from 0 to 100 pixels",
+    "rememberFoundNotAllowed": "Coordinates can be remembered only for a pixel or a found image",
+    "clickImageAction": "Click on image supports a click and a double click",
+    "untilGoneTriesRange": "The number of tries must be from 1 to 100"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Command output (\"{name}\", step {step}):\n{output}",
       "commandPassed": "A command failed in \"{name}\", the scenario goes on: {reason}",
       "commandsImported": "Scenario \"{name}\" was imported with commands: {count}",
-      "harnessCommands": "The assistant saved new commands into scenario \"{name}\": {count}"
+      "harnessCommands": "The assistant saved new commands into scenario \"{name}\": {count}",
+      "foundImage": "Step {step}: image found at {x}, {y}, similarity {score} %",
+      "foundPixel": "Step {step}: pixel matched at {x}, {y}",
+      "foundClick": "Step {step}: click at {x}, {y}",
+      "timeoutShot": "Step {step}: search area saved to {path}"
     },
     "sources": {
       "manual": "manual",
@@ -385,7 +397,8 @@
       "loop": "Repeat (loop)",
       "breakLoop": "Exit loop",
       "stop": "Stop scenario",
-      "command": "Command"
+      "command": "Command",
+      "clickImage": "Click on image"
     },
     "buttons": {
       "left": "Left",
@@ -421,7 +434,8 @@
       "cursor": "At the cursor",
       "point": "Coordinates",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Found point"
     },
     "summary": {
       "clickClick": "{button} click {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Start: {command}",
       "commandCmd": "cmd script: {text}",
       "commandPowerShell": "PowerShell script: {text}",
-      "commandEmpty": "No command given"
+      "commandEmpty": "No command given",
+      "foundPoint": "found, offset {x}, {y}",
+      "atFound": "at the found point, offset {x}, {y}",
+      "clickImage": "Click on image {template}",
+      "clickImageEmpty": "Click on image (no template)"
     },
     "fields": {
       "pauseAfter": "Pause after the step",
@@ -506,7 +524,15 @@
       "stopInfo": "Ends the scenario the same way as the \"Stop\" button.",
       "pauseAfterBlock": "Pause after the block",
       "repeatBlock": "Repeat the block",
-      "repeatBlockHint": "The pause after the block is applied once, after the last repeat."
+      "repeatBlockHint": "The pause after the block is applied once, after the last repeat.",
+      "jitter": "Scatter",
+      "jitterHint": "A random shift of the click inside a circle of this radius. 0 means no scatter.",
+      "rememberFound": "Remember coordinates",
+      "rememberFoundHint": "Later steps can click, move or scroll at the found point.",
+      "untilGone": "Keep clicking until the image is gone",
+      "untilGoneHint": "After the click the same image is searched again. The step succeeds when it is gone.",
+      "untilGoneTries": "Try limit",
+      "gonePause": "Pause between tries"
     },
     "keyInput": {
       "listening": "Press a key…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Steps and pauses",
       "list": "A scenario is a list of steps that run in order: a click, a cursor move, a drag, a scroll, a key, typed text, a command, a pause, a wait for a condition.",
-      "pause": "A step can be followed by a pause in milliseconds: an exact one or a \"from–to\" range."
+      "pause": "A step can be followed by a pause in milliseconds: an exact one or a \"from–to\" range.",
+      "clickImage": "The \"Click on image\" step waits for the picture, clicks its centre and remembers the point. While the picture is missing the step waits; a timeout stops the scenario."
     },
     "cycles": {
       "title": "Repeats and loops",
@@ -869,7 +896,11 @@
       "timing": "A check has a polling interval and a timeout.",
       "timeoutZero": "A timeout of 0 in the \"Wait for a condition\" step means waiting until the scenario is stopped. A timeout of 0 in the \"If\" block means one check right away.",
       "template": "An image template is tied to the screen scale and the theme. Capture the template again if they change.",
-      "area": "A search area makes the image check faster."
+      "area": "A search area makes the image check faster.",
+      "remember": "Wait, If, While and Intercept can turn on \"Remember coordinates\". Then click, move, drag and scroll can use the \"Found point\".",
+      "clickFound": "Wait and If can click the centre of a found image, or click with an offset, including a random scatter.",
+      "untilGone": "\"Keep clicking until the image is gone\" repeats the click while the picture is still there, up to the try limit.",
+      "timeoutShot": "If the image is not found before the timeout, ClickIt saves a shot of the search area into the scenario folder and writes the path to the journal."
     },
     "commands": {
       "title": "Commands",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "If / else",
-      "text": "The \"If\" block checks a condition. If it is met, the steps of the \"Yes\" branch run, otherwise the steps of the \"No\" branch."
+      "text": "The \"If\" block checks a condition. If it is met, the steps of the \"Yes\" branch run, otherwise the steps of the \"No\" branch. For \"image found\" it can click the match first."
     },
     "recording": {
       "title": "Recording",
@@ -1181,7 +1212,8 @@
       "colorNone": "No colour",
       "collapsed": "Collapse the frame into one block",
       "lastPasses": "Passes in the last run: {count}",
-      "lastPort": "Last output: \"{port}\""
+      "lastPort": "Last output: \"{port}\"",
+      "lastFound": "Found point: {x}, {y}"
     },
     "palette": {
       "hint": "Click or drag onto the canvas.",

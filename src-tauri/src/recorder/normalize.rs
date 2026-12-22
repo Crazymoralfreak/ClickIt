@@ -58,7 +58,7 @@ pub struct Normalizer {
 
 fn coordinates(position: &Position) -> Option<(i32, i32)> {
     match position {
-        Position::Cursor => None,
+        Position::Cursor | Position::Found { .. } => None,
         Position::Absolute { x, y } | Position::Client { x, y } => Some((*x, *y)),
     }
 }
@@ -191,7 +191,7 @@ impl Normalizer {
                 let kind = if moved_far(&from, &position) {
                     StepKind::Drag { button, from, to: position }
                 } else {
-                    StepKind::Click { button, action: ClickAction::Click, position: from }
+                    StepKind::Click { button, action: ClickAction::Click, position: from, jitter: 0 }
                 };
                 self.write(kind, started, at);
             }

@@ -30,8 +30,8 @@ use crate::journal::Journal;
 use crate::model::graph::{counter_port, Follow, Graph, Node, NodeKind, Port, Wiring, MAX_CALL_DEPTH};
 use crate::model::queue::OnItemFailure;
 use crate::model::scenario::{
-    ClickAction, CommandSpec, Condition, KeyAction, LoopMode, Modifiers, MouseButton, OnFailure, OnFound, OnTimeout,
-    Pause, Position, RepeatMode, Scenario, ScenarioMode, ScrollDirection, Step, StepKind,
+    Area, ClickAction, CommandSpec, Condition, KeyAction, LoopMode, Modifiers, MouseButton, OnFailure, OnFound,
+    OnTimeout, Pause, Position, RepeatMode, Scenario, ScenarioMode, ScrollDirection, Step, StepKind,
 };
 use crate::model::schedule::{RunTarget, TargetKind};
 use crate::model::validate::{has_errors, parse_color, validate_queue};
@@ -427,9 +427,18 @@ enum PauseKind {
     Process,
 }
 
-/// A condition that holds; `center` is set for a found image.
+/// A condition that holds; `center` is set for a found image or a pixel.
+#[derive(Clone, Copy)]
 struct Hit {
     center: Option<(i32, i32)>,
+    /// Similarity of a found image, 0..=1.
+    score: Option<f64>,
+}
+
+impl Hit {
+    fn plain() -> Self {
+        Self { center: None, score: None }
+    }
 }
 
 /// An intercept block of the scenario that was started.
@@ -438,6 +447,7 @@ struct Watch {
     node: usize,
     condition: Condition,
     interval: Duration,
+    remember_found: bool,
     /// When it was last looked at, or when its branch last ended.
     checked: Option<Instant>,
 }
@@ -501,6 +511,10 @@ struct Runner<'a> {
     /// Why the command of the block that was just run failed; the pass is
     /// about to leave that block through `error`.
     command_failure: Option<AppError>,
+    /// Last point a condition or a click-on-image step remembered, in screen pixels.
+    last_found: Option<(i32, i32)>,
+    /// Path of the last timeout shot, for the error text.
+    timeout_shot: Option<String>,
 }
 
 impl<'a> Runner<'a> {
@@ -532,6 +546,8 @@ impl<'a> Runner<'a> {
             blocked_checked: None,
             blocked_found: None,
             command_failure: None,
+            last_found: None,
+            timeout_shot: None,
         }
     }
 
@@ -926,17 +942,56 @@ impl<'a> Runner<'a> {
     fn run_step(&mut self, step: &Step) -> Exec<Flow> {
         self.check_stop()?;
         match &step.kind {
-            StepKind::Wait { condition, poll_ms, timeout_ms, on_timeout, on_found } => {
-                self.run_wait(condition, *poll_ms, *timeout_ms, *on_timeout, *on_found)?;
+            StepKind::Wait { condition, poll_ms, timeout_ms, on_timeout, on_found, remember_found } => {
+                self.run_wait(condition, *poll_ms, *timeout_ms, *on_timeout, *on_found, *remember_found)?;
             }
-            StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps } => {
+            StepKind::ClickImage {
+                template,
+                area,
+                threshold,
+                button,
+                action,
+                offset_x,
+                offset_y,
+                jitter,
+                poll_ms,
+                timeout_ms,
+                until_gone,
+                until_gone_tries,
+                gone_pause_ms,
+            } => {
+                self.run_click_image(
+                    template,
+                    area,
+                    *threshold,
+                    *button,
+                    *action,
+                    *offset_x,
+                    *offset_y,
+                    *jitter,
+                    *poll_ms,
+                    *timeout_ms,
+                    *until_gone,
+                    *until_gone_tries,
+                    *gone_pause_ms,
+                    false,
+                )?;
+            }
+            StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps, on_found, remember_found } => {
                 let hit = self.wait_condition(condition, *poll_ms, *timeout_ms, true)?;
-                let branch = if hit.is_some() { then_steps } else { else_steps };
-                if self.run_steps(branch)? == Flow::Break {
+                if let Some(hit) = hit {
+                    self.note_found(&hit, *remember_found);
+                    self.click_found(*on_found, &hit)?;
+                    if self.run_steps(then_steps)? == Flow::Break {
+                        return Ok(Flow::Break);
+                    }
+                } else if self.run_steps(else_steps)? == Flow::Break {
                     return Ok(Flow::Break);
                 }
             }
-            StepKind::Loop { mode, pause_between, steps } => self.run_loop(mode, *pause_between, steps)?,
+            StepKind::Loop { mode, pause_between, steps, remember_found } => {
+                self.run_loop(mode, *pause_between, steps, *remember_found)?
+            }
             StepKind::BreakLoop => return Ok(Flow::Break),
             StepKind::Stop => return Err(Halt::StopStep(AppError::new("stopStep").with("step", self.label()))),
             StepKind::Command { command, on_failure } => {
@@ -1009,11 +1064,18 @@ impl<'a> Runner<'a> {
         let outside = |x: i32, y: i32| {
             Halt::Fail(AppError::new("pointOutsideTarget").with("step", self.label()).with("x", x).with("y", y))
         };
+        let found = |offset_x: i32, offset_y: i32| -> Exec<(i32, i32)> {
+            let Some((x, y)) = self.last_found else {
+                return Err(self.fail("foundPointMissing"));
+            };
+            Ok((x + offset_x, y + offset_y))
+        };
         let Some(hwnd) = self.hwnd else {
             return match position {
                 Position::Cursor => Ok(None),
                 Position::Absolute { x, y } => Ok(Some((*x, *y))),
                 Position::Client { x, y } => Err(outside(*x, *y)),
+                Position::Found { offset_x, offset_y } => Ok(Some(found(*offset_x, *offset_y)?)),
             };
         };
         let client = target::client_rect(hwnd).ok_or_else(|| self.fail("targetClosed"))?;
@@ -1035,7 +1097,40 @@ impl<'a> Runner<'a> {
                 }
             }
             Position::Absolute { x, y } => Err(outside(*x, *y)),
+            Position::Found { offset_x, offset_y } => {
+                let point = found(*offset_x, *offset_y)?;
+                if client.contains(point.0, point.1) {
+                    Ok(Some(point))
+                } else {
+                    Err(outside(point.0 - client.x, point.1 - client.y))
+                }
+            }
         }
+    }
+
+    /// A random shift inside a circle of `radius` pixels. Zero leaves the point as it is.
+    fn jittered(&self, point: (i32, i32), radius: i32) -> (i32, i32) {
+        if radius <= 0 {
+            return point;
+        }
+        let radius = radius.min(crate::model::scenario::MAX_JITTER);
+        let angle = fastrand::f64() * std::f64::consts::TAU;
+        let dist = fastrand::f64().sqrt() * f64::from(radius);
+        (point.0 + (dist * angle.cos()).round() as i32, point.1 + (dist * angle.sin()).round() as i32)
+    }
+
+    fn keep_in_target(&self, point: (i32, i32)) -> Exec<(i32, i32)> {
+        if let Some(client) = self.client_rect()? {
+            if !client.contains(point.0, point.1) {
+                return Err(Halt::Fail(
+                    AppError::new("pointOutsideTarget")
+                        .with("step", self.label())
+                        .with("x", point.0 - client.x)
+                        .with("y", point.1 - client.y),
+                ));
+            }
+        }
+        Ok(point)
     }
 
     fn move_to(&mut self, point: Option<(i32, i32)>) -> Exec<()> {
@@ -1061,8 +1156,16 @@ impl<'a> Runner<'a> {
 
     fn try_action(&mut self, kind: &StepKind) -> Exec<Attempt> {
         match kind {
-            StepKind::Click { button, action, position } => {
-                let point = self.point(position)?;
+            StepKind::Click { button, action, position, jitter } => {
+                let point = match self.point(position)? {
+                    Some(point) => Some(self.keep_in_target(self.jittered(point, *jitter))?),
+                    None => None,
+                };
+                if matches!(position, Position::Found { .. }) {
+                    if let Some(point) = point {
+                        self.journal_click(point);
+                    }
+                }
                 self.move_to(point)?;
                 match action {
                     ClickAction::Click => self.click_once(*button)?,
@@ -1138,7 +1241,8 @@ impl<'a> Runner<'a> {
             | StepKind::Loop { .. }
             | StepKind::BreakLoop
             | StepKind::Stop
-            | StepKind::Command { .. } => {}
+            | StepKind::Command { .. }
+            | StepKind::ClickImage { .. } => {}
         }
         Ok(Attempt::Done)
     }
@@ -1260,46 +1364,20 @@ impl<'a> Runner<'a> {
     /// One look at a condition, without waiting. A screen that could not be
     /// captured counts as "does not hold" for every kind, including "image gone".
     fn check(&mut self, condition: &Condition) -> Exec<Option<Hit>> {
-        let plain = |holds: bool| holds.then_some(Hit { center: None });
-        #[cfg(test)]
-        if let Some(holds) = self.options.probe.as_mut().and_then(|probe| probe(condition)) {
-            return Ok(plain(holds));
-        }
+        let plain = |holds: bool| holds.then_some(Hit::plain());
         match condition {
-            Condition::Pixel { point, color, tolerance } => {
-                let (x, y) = self.point(point)?.unwrap_or_else(input::cursor_pos);
-                let wanted = parse_color(color).unwrap_or_default();
-                let tolerance = (*tolerance).clamp(0, 255) as u8;
-                let holds = screen::pixel(x, y).is_ok_and(|actual| screen::color_within(actual, wanted, tolerance));
-                Ok(plain(holds))
-            }
-            Condition::ImageFound { template, area, threshold } | Condition::ImageGone { template, area, threshold } => {
-                let wants_found = matches!(condition, Condition::ImageFound { .. });
-                let template = self.template(template)?;
-                let client = self.client_rect()?;
-                let Some(rect) = area_rect(area, screen::virtual_screen(), client) else {
-                    return Ok(None);
-                };
-                let Ok(frame) = screen::capture(rect) else {
-                    return Ok(None);
-                };
-                let found = screen::find_template(&frame, &template, *threshold).map(|(left, top)| {
-                    (frame.rect.x + left + template.width / 2, frame.rect.y + top + template.height / 2)
-                });
-                Ok(match (wants_found, found) {
-                    (true, Some(center)) => Some(Hit { center: Some(center) }),
-                    (false, None) => Some(Hit { center: None }),
-                    (true, None) | (false, Some(_)) => None,
-                })
-            }
-            Condition::Window { title, title_match } => Ok(plain(target::window_exists(title, *title_match))),
-            Condition::Process { name } => Ok(plain(target::process_running(name))),
             Condition::All { items } => {
-                let mut hit = None;
+                let mut hit: Option<Hit> = None;
                 for item in items {
                     match self.check(item)? {
                         Some(found) => {
-                            if found.center.is_some() || hit.is_none() {
+                            let take = match &hit {
+                                None => true,
+                                Some(current) => {
+                                    found.score.is_some() || (found.center.is_some() && current.score.is_none())
+                                }
+                            };
+                            if take {
                                 hit = Some(found);
                             }
                         }
@@ -1309,12 +1387,67 @@ impl<'a> Runner<'a> {
                 Ok(if items.is_empty() { None } else { hit })
             }
             Condition::Any { items } => {
+                let mut hit = None;
                 for item in items {
-                    if let Some(hit) = self.check(item)? {
-                        return Ok(Some(hit));
+                    if let Some(found) = self.check(item)? {
+                        if found.center.is_some() {
+                            return Ok(Some(found));
+                        }
+                        if hit.is_none() {
+                            hit = Some(found);
+                        }
                     }
                 }
-                Ok(None)
+                Ok(hit)
+            }
+            other => {
+                #[cfg(test)]
+                if let Some(holds) = self.options.probe.as_mut().and_then(|probe| probe(other)) {
+                    if !holds {
+                        return Ok(None);
+                    }
+                    let center = matches!(other, Condition::Pixel { .. } | Condition::ImageFound { .. })
+                        .then_some((100, 100));
+                    return Ok(Some(Hit { center, score: center.map(|_| 1.0) }));
+                }
+                match other {
+                    Condition::Pixel { point, color, tolerance } => {
+                        let (x, y) = self.point(point)?.unwrap_or_else(input::cursor_pos);
+                        let wanted = parse_color(color).unwrap_or_default();
+                        let tolerance = (*tolerance).clamp(0, 255) as u8;
+                        let holds =
+                            screen::pixel(x, y).is_ok_and(|actual| screen::color_within(actual, wanted, tolerance));
+                        Ok(holds.then_some(Hit { center: Some((x, y)), score: None }))
+                    }
+                    Condition::ImageFound { template, area, threshold }
+                    | Condition::ImageGone { template, area, threshold } => {
+                        let wants_found = matches!(other, Condition::ImageFound { .. });
+                        let template = self.template(template)?;
+                        let client = self.client_rect()?;
+                        let Some(rect) = area_rect(area, screen::virtual_screen(), client) else {
+                            return Ok(None);
+                        };
+                        let Ok(frame) = screen::capture(rect) else {
+                            return Ok(None);
+                        };
+                        let found = screen::find_template_scored(&frame, &template, *threshold, &target::own_window_at).map(
+                            |((left, top), score)| {
+                                (
+                                    (frame.rect.x + left + template.width / 2, frame.rect.y + top + template.height / 2),
+                                    score,
+                                )
+                            },
+                        );
+                        Ok(match (wants_found, found) {
+                            (true, Some((center, score))) => Some(Hit { center: Some(center), score: Some(score) }),
+                            (false, None) => Some(Hit::plain()),
+                            (true, None) | (false, Some(_)) => None,
+                        })
+                    }
+                    Condition::Window { title, title_match } => Ok(plain(target::window_exists(title, *title_match))),
+                    Condition::Process { name } => Ok(plain(target::process_running(name))),
+                    Condition::All { .. } | Condition::Any { .. } => unreachable!(),
+                }
             }
         }
     }
@@ -1334,6 +1467,9 @@ impl<'a> Runner<'a> {
         self.base_state = RunState::Running;
         if result.is_ok() {
             self.set_state(RunState::Running);
+        }
+        if matches!(result, Ok(None)) && timeout_ms > 0 {
+            self.save_timeout_shot(condition);
         }
         result
     }
@@ -1379,43 +1515,203 @@ impl<'a> Runner<'a> {
         timeout_ms: i64,
         on_timeout: OnTimeout,
         on_found: OnFound,
+        remember_found: bool,
     ) -> Exec<()> {
         let Some(hit) = self.wait_condition(condition, poll_ms, timeout_ms, false)? else {
             return match on_timeout {
-                OnTimeout::Stop => Err(self.fail("conditionTimeout")),
+                OnTimeout::Stop => Err(self.timeout_fail()),
                 OnTimeout::Continue => Ok(()),
             };
         };
+        self.note_found(&hit, remember_found);
         self.click_found(on_found, &hit)
     }
 
-    /// What a wait does once its image is found: nothing, or a click on it.
+    /// What a wait or a branch does once its image is found: nothing, or a click on it.
     fn click_found(&mut self, on_found: OnFound, hit: &Hit) -> Exec<()> {
-        let (OnFound::Click { button, offset_x, offset_y }, Some((x, y))) = (on_found, hit.center) else {
+        let OnFound::Click { button, offset_x, offset_y, jitter } = on_found else {
             return Ok(());
         };
-        let point = (x + offset_x, y + offset_y);
-        // In the "Window" mode this click obeys the pause and never leaves the target.
+        let Some((x, y)) = hit.center else {
+            return Err(self.fail("foundClickNoPoint"));
+        };
+        self.press_at((x + offset_x, y + offset_y), button, ClickAction::Click, jitter)
+    }
+
+    fn press_at(&mut self, point: (i32, i32), button: MouseButton, action: ClickAction, jitter: i32) -> Exec<()> {
         self.guard()?;
-        if let Some(client) = self.client_rect()? {
-            if !client.contains(point.0, point.1) {
-                return Err(Halt::Fail(
-                    AppError::new("pointOutsideTarget")
-                        .with("step", self.label())
-                        .with("x", point.0 - client.x)
-                        .with("y", point.1 - client.y),
-                ));
-            }
-        }
+        let point = self.keep_in_target(self.jittered(point, jitter))?;
         self.move_to(Some(point))?;
-        self.click_once(button)?;
+        match action {
+            ClickAction::Double => {
+                self.click_once(button)?;
+                self.idle(DOUBLE_CLICK_GAP_MS)?;
+                self.click_once(button)?;
+            }
+            ClickAction::Click | ClickAction::Down | ClickAction::Up => self.click_once(button)?,
+        }
+        self.journal_click(point);
         self.worked();
         Ok(())
     }
 
+    fn note_found(&mut self, hit: &Hit, remember: bool) {
+        let Some((x, y)) = hit.center else {
+            return;
+        };
+        if remember {
+            self.last_found = Some((x, y));
+        }
+        let mut params = vec![
+            ("step", self.label()),
+            ("x", x.to_string()),
+            ("y", y.to_string()),
+        ];
+        let code = if let Some(score) = hit.score {
+            params.push(("score", format!("{:.0}", score * 100.0)));
+            "foundImage"
+        } else {
+            "foundPixel"
+        };
+        self.engine.journal.add(code, &params);
+        if let (Some(id), Some(trace)) = (self.status.step_id.clone(), self.trace.as_mut()) {
+            trace.payload.found.insert(id, crate::runtime::FoundPoint { x, y });
+            self.trace_send(false);
+        }
+    }
+
+    fn journal_click(&self, point: (i32, i32)) {
+        self.engine.journal.add(
+            "foundClick",
+            &[("step", self.label()), ("x", point.0.to_string()), ("y", point.1.to_string())],
+        );
+    }
+
+    fn timeout_fail(&self) -> Halt {
+        match &self.timeout_shot {
+            Some(path) => Halt::Fail(
+                AppError::new("imageTimeout").with("step", self.label()).with("path", path.clone()),
+            ),
+            None => self.fail("conditionTimeout"),
+        }
+    }
+
+    fn looks_for_image(condition: &Condition) -> bool {
+        match condition {
+            Condition::ImageFound { .. } | Condition::ImageGone { .. } => true,
+            Condition::All { items } | Condition::Any { items } => items.iter().any(Self::looks_for_image),
+            Condition::Pixel { .. } | Condition::Window { .. } | Condition::Process { .. } => false,
+        }
+    }
+
+    fn image_area(condition: &Condition) -> Option<&Area> {
+        match condition {
+            Condition::ImageFound { area, .. } | Condition::ImageGone { area, .. } => Some(area),
+            Condition::All { items } | Condition::Any { items } => items.iter().find_map(Self::image_area),
+            Condition::Pixel { .. } | Condition::Window { .. } | Condition::Process { .. } => None,
+        }
+    }
+
+    fn save_timeout_shot(&mut self, condition: &Condition) {
+        self.timeout_shot = None;
+        if !Self::looks_for_image(condition) {
+            return;
+        }
+        let Some(area) = Self::image_area(condition) else {
+            return;
+        };
+        let Ok(client) = self.client_rect() else {
+            return;
+        };
+        let Some(rect) = area_rect(area, screen::virtual_screen(), client) else {
+            return;
+        };
+        let Ok(frame) = screen::capture(rect) else {
+            return;
+        };
+        let id = self.status.step_id.clone().unwrap_or_else(|| "step".to_string());
+        let safe: String = id
+            .chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+            .collect();
+        let path = self.dir.join(format!("timeout-{safe}.png"));
+        if frame.save_png(&path).is_err() {
+            return;
+        }
+        let shown = path.to_string_lossy().into_owned();
+        self.engine.journal.add("timeoutShot", &[("step", self.label()), ("path", shown.clone())]);
+        self.timeout_shot = Some(shown);
+    }
+
+    /// Finds the image, clicks it, and optionally keeps clicking until it is gone.
+    /// `canvas` is true when a timeout should leave through the timeout output.
+    fn run_click_image(
+        &mut self,
+        template: &str,
+        area: &Area,
+        threshold: f64,
+        button: MouseButton,
+        action: ClickAction,
+        offset_x: i32,
+        offset_y: i32,
+        jitter: i32,
+        poll_ms: i64,
+        timeout_ms: i64,
+        until_gone: bool,
+        until_gone_tries: i64,
+        gone_pause_ms: i64,
+        canvas: bool,
+    ) -> Exec<bool> {
+        let condition = Condition::ImageFound {
+            template: template.to_string(),
+            area: area.clone(),
+            threshold,
+        };
+        let Some(hit) = self.wait_condition(&condition, poll_ms, timeout_ms, false)? else {
+            if canvas {
+                return Ok(false);
+            }
+            return Err(self.timeout_fail());
+        };
+        self.note_found(&hit, true);
+        let Some((x, y)) = hit.center else {
+            return Err(self.fail("foundClickNoPoint"));
+        };
+        self.press_at((x + offset_x, y + offset_y), button, action, jitter)?;
+        if !until_gone {
+            return Ok(true);
+        }
+        let gone = Condition::ImageGone {
+            template: template.to_string(),
+            area: area.clone(),
+            threshold,
+        };
+        for _ in 1..until_gone_tries.max(1) {
+            self.pause_for(Pause::exact(gone_pause_ms.max(0)))?;
+            self.guard()?;
+            if self.check(&gone)?.is_some() {
+                return Ok(true);
+            }
+            let Some(hit) = self.check(&condition)? else {
+                return Ok(true);
+            };
+            self.note_found(&hit, true);
+            let Some((x, y)) = hit.center else {
+                return Err(self.fail("foundClickNoPoint"));
+            };
+            self.press_at((x + offset_x, y + offset_y), button, action, jitter)?;
+        }
+        self.pause_for(Pause::exact(gone_pause_ms.max(0)))?;
+        if self.check(&gone)?.is_some() {
+            Ok(true)
+        } else {
+            Err(self.fail("imageStillThere"))
+        }
+    }
+
     // Loop block
 
-    fn run_loop(&mut self, mode: &LoopMode, pause_between: Pause, body: &[Step]) -> Exec<()> {
+    fn run_loop(&mut self, mode: &LoopMode, pause_between: Pause, body: &[Step], remember_found: bool) -> Exec<()> {
         let outer = (self.status.loop_pass, self.status.loop_total, self.activity);
         let total = match mode {
             LoopMode::Count { times } => Some(*times),
@@ -1438,7 +1734,7 @@ impl<'a> Runner<'a> {
             // Checked once, right before the pass, without waiting.
             if let LoopMode::While { condition } = mode {
                 match self.guard().and_then(|_| self.check(condition)) {
-                    Ok(Some(_)) => {}
+                    Ok(Some(hit)) => self.note_found(&hit, remember_found),
                     Ok(None) => break Ok(()),
                     Err(halt) => break Err(halt),
                 }
@@ -1476,10 +1772,11 @@ impl<'a> Runner<'a> {
             .enumerate()
             .filter(|(_, node)| node.enabled)
             .filter_map(|(at, node)| match &node.kind {
-                NodeKind::Intercept { condition, min_interval_ms } => Some(Watch {
+                NodeKind::Intercept { condition, min_interval_ms, remember_found } => Some(Watch {
                     node: at,
                     condition: condition.clone(),
                     interval: Duration::from_millis((*min_interval_ms).max(0) as u64),
+                    remember_found: *remember_found,
                     checked: None,
                 }),
                 _ => None,
@@ -1565,7 +1862,7 @@ impl<'a> Runner<'a> {
         self.trace_move(&graph.nodes[from].id, port, to.map(|index| graph.nodes[index].id.as_str()));
         let failure = self.command_failure.take().filter(|_| port == Port::Error);
         match next {
-            Follow::Timeout => Err(self.fail("conditionTimeout")),
+            Follow::Timeout => Err(self.timeout_fail()),
             Follow::Error => Err(failure.map(Halt::Fail).unwrap_or_else(|| self.fail("commandFailed"))),
             Follow::To(_) | Follow::End => {
                 if let Some(failure) = failure {
@@ -1591,24 +1888,69 @@ impl<'a> Runner<'a> {
         let limit = |timeout_ms: i64| (timeout_ms > 0).then_some(timeout_ms as u64);
         match &node.kind {
             NodeKind::Stop => Err(Halt::StopStep(AppError::new("stopStep").with("step", self.label()))),
-            NodeKind::Wait { condition, poll_ms, timeout_ms, on_found } => {
+            NodeKind::Wait { condition, poll_ms, timeout_ms, on_found, remember_found } => {
                 self.trace_phase(Phase::Check, limit(*timeout_ms));
                 match self.wait_condition(condition, *poll_ms, *timeout_ms, false)? {
                     Some(hit) => {
+                        self.note_found(&hit, *remember_found);
                         self.click_found(*on_found, &hit)?;
                         Ok(Port::Next)
                     }
                     None => Ok(Port::Timeout),
                 }
             }
-            NodeKind::Branch { condition, poll_ms, timeout_ms } => {
-                self.trace_phase(Phase::Check, limit(*timeout_ms));
-                let hit = self.wait_condition(condition, *poll_ms, *timeout_ms, true)?;
-                Ok(if hit.is_some() { Port::Yes } else { Port::No })
+            NodeKind::ClickImage {
+                template,
+                area,
+                threshold,
+                button,
+                action,
+                offset_x,
+                offset_y,
+                jitter,
+                poll_ms,
+                timeout_ms,
+                until_gone,
+                until_gone_tries,
+                gone_pause_ms,
+            } => {
+                self.trace_phase(Phase::Check, (*timeout_ms > 0).then_some(*timeout_ms as u64));
+                let found = self.run_click_image(
+                    template,
+                    area,
+                    *threshold,
+                    *button,
+                    *action,
+                    *offset_x,
+                    *offset_y,
+                    *jitter,
+                    *poll_ms,
+                    *timeout_ms,
+                    *until_gone,
+                    *until_gone_tries,
+                    *gone_pause_ms,
+                    true,
+                )?;
+                Ok(if found { Port::Next } else { Port::Timeout })
             }
-            NodeKind::While { condition, until, pause_between } => {
+            NodeKind::Branch { condition, poll_ms, timeout_ms, on_found, remember_found } => {
+                self.trace_phase(Phase::Check, limit(*timeout_ms));
+                match self.wait_condition(condition, *poll_ms, *timeout_ms, true)? {
+                    Some(hit) => {
+                        self.note_found(&hit, *remember_found);
+                        self.click_found(*on_found, &hit)?;
+                        Ok(Port::Yes)
+                    }
+                    None => Ok(Port::No),
+                }
+            }
+            NodeKind::While { condition, until, pause_between, remember_found } => {
                 self.trace_phase(Phase::Check, None);
-                let go = self.check(condition)?.is_some() != *until;
+                let hit = self.check(condition)?;
+                if let Some(hit) = &hit {
+                    self.note_found(hit, *remember_found);
+                }
+                let go = hit.is_some() != *until;
                 if go {
                     let passed = counters.get(&index).copied().unwrap_or(0);
                     if passed > 0 {
@@ -1769,14 +2111,20 @@ impl<'a> Runner<'a> {
             if watch.checked.is_some_and(|checked| checked.elapsed() < watch.interval) {
                 continue;
             }
-            let (node, condition) = (watch.node, watch.condition.clone());
+            let (node, condition, remember_found) = (watch.node, watch.condition.clone(), watch.remember_found);
             // An intercept belongs to the scenario that was started, whatever
             // that scenario is running now.
             let scope = self.enter_top();
             let fired = self.guard().and_then(|_| self.check(&condition));
             self.intercepts[at].checked = Some(Instant::now());
             let result = match fired {
-                Ok(Some(_)) => self.run_intercept(&graph, &wiring, node).map(|()| true),
+                Ok(Some(hit)) => {
+                    let previous = self.last_found;
+                    self.note_found(&hit, remember_found);
+                    let ran = self.run_intercept(&graph, &wiring, node).map(|()| true);
+                    self.last_found = previous;
+                    ran
+                }
                 Ok(None) => Ok(false),
                 Err(halt) => Err(halt),
             };
@@ -2092,11 +2440,29 @@ mod tests {
     }
 
     fn branch(id: &str, name: &str) -> Node {
-        node(id, NodeKind::Branch { condition: named(name), poll_ms: 5, timeout_ms: 0 })
+        node(
+            id,
+            NodeKind::Branch {
+                condition: named(name),
+                poll_ms: 5,
+                timeout_ms: 0,
+                on_found: OnFound::None,
+                remember_found: false,
+            },
+        )
     }
 
     fn wait(id: &str, name: &str, timeout_ms: i64) -> Node {
-        node(id, NodeKind::Wait { condition: named(name), poll_ms: 5, timeout_ms, on_found: OnFound::None })
+        node(
+            id,
+            NodeKind::Wait {
+                condition: named(name),
+                poll_ms: 5,
+                timeout_ms,
+                on_found: OnFound::None,
+                remember_found: false,
+            },
+        )
     }
 
     fn canvas(id: &str, nodes: Vec<Node>, edges: Vec<Edge>) -> Scenario {
@@ -2138,6 +2504,7 @@ mod tests {
                         condition: named("go"),
                         until: false,
                         pause_between: Pause::default(),
+                        remember_found: false,
                     },
                 ),
                 tick("body"),
@@ -2178,7 +2545,12 @@ mod tests {
                 node("s", NodeKind::Start),
                 node(
                     "w",
-                    NodeKind::While { condition: named("go"), until: true, pause_between: Pause::default() },
+                    NodeKind::While {
+                        condition: named("go"),
+                        until: true,
+                        pause_between: Pause::default(),
+                        remember_found: false,
+                    },
                 ),
                 tick("body"),
                 tick("after"),
@@ -2211,6 +2583,8 @@ mod tests {
                         condition: Condition::All { items: vec![named("first"), named("second")] },
                         poll_ms: 5,
                         timeout_ms: 0,
+                        on_found: OnFound::None,
+                        remember_found: false,
                     },
                 ),
                 tick("yes"),
@@ -2477,7 +2851,14 @@ mod tests {
                 node("s", NodeKind::Start),
                 wait("w", "game.exe", 0),
                 tick("done"),
-                node("i", NodeKind::Intercept { condition: named("popup.exe"), min_interval_ms: 500 }),
+                node(
+                    "i",
+                    NodeKind::Intercept {
+                        condition: named("popup.exe"),
+                        min_interval_ms: 500,
+                        remember_found: false,
+                    },
+                ),
                 tick("close"),
             ],
             vec![edge("s", Port::Next, "w"), edge("w", Port::Next, "done"), edge("i", Port::Next, "close")],
@@ -2512,7 +2893,14 @@ mod tests {
                 node("s", NodeKind::Start),
                 wait("w", "game.exe", 300),
                 tick("late"),
-                node("i", NodeKind::Intercept { condition: named("popup.exe"), min_interval_ms: 100_000 }),
+                node(
+                    "i",
+                    NodeKind::Intercept {
+                        condition: named("popup.exe"),
+                        min_interval_ms: 100_000,
+                        remember_found: false,
+                    },
+                ),
                 tick("close"),
             ],
             vec![edge("s", Port::Next, "w"), edge("w", Port::Timeout, "late"), edge("i", Port::Next, "close")],
@@ -2761,5 +3149,92 @@ mod tests {
             assert!(Instant::now() < deadline, "the command did not go on after the step");
             thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    fn image() -> Condition {
+        Condition::ImageFound { template: "btn.png".into(), area: crate::model::scenario::Area::Screen, threshold: 0.9 }
+    }
+
+    fn image_probe(found: bool) -> RunOptions {
+        let mut options = options();
+        options.probe = Some(Box::new(move |condition| match condition {
+            Condition::ImageFound { .. } => Some(found),
+            Condition::ImageGone { .. } => Some(!found),
+            Condition::Process { .. } => Some(false),
+            _ => None,
+        }));
+        options
+    }
+
+    #[test]
+    fn a_wait_click_without_a_point_fails_instead_of_skipping() {
+        let bench = Bench::new();
+        let wait = Step::new(StepKind::Wait {
+            condition: Condition::Process { name: "a.exe".into() },
+            poll_ms: 20,
+            timeout_ms: 50,
+            on_timeout: OnTimeout::Stop,
+            on_found: OnFound::Click { button: MouseButton::Left, offset_x: 0, offset_y: 0, jitter: 0 },
+            remember_found: false,
+        });
+        let finished = bench.run(list("nopoint", vec![wait]), vec![], probed(|_| true));
+        assert_eq!(finished.outcome, Outcome::Failed);
+        assert_eq!(finished.reason.unwrap().code, "foundClickNoPoint");
+    }
+
+    #[test]
+    fn a_click_on_the_found_point_fails_when_nothing_was_remembered() {
+        let bench = Bench::new();
+        let click = Step::new(StepKind::Click {
+            button: MouseButton::Left,
+            action: ClickAction::Click,
+            position: Position::Found { offset_x: 0, offset_y: 0 },
+            jitter: 0,
+        });
+        let finished = bench.run(list("missing", vec![click]), vec![], options());
+        assert_eq!(finished.outcome, Outcome::Failed);
+        assert_eq!(finished.reason.unwrap().code, "foundPointMissing");
+    }
+
+    #[test]
+    fn an_or_condition_keeps_the_centre_of_the_image() {
+        let bench = Bench::new();
+        let wait = Step::new(StepKind::Wait {
+            condition: Condition::Any {
+                items: vec![Condition::Process { name: "a.exe".into() }, image()],
+            },
+            poll_ms: 20,
+            timeout_ms: 50,
+            on_timeout: OnTimeout::Stop,
+            on_found: OnFound::None,
+            remember_found: true,
+        });
+        let click = Step::new(StepKind::Click {
+            button: MouseButton::Left,
+            action: ClickAction::Click,
+            position: Position::Found { offset_x: 0, offset_y: 0 },
+            jitter: 0,
+        });
+        let finished = bench.run(list("either", vec![wait, click]), vec![], image_probe(true));
+        assert_eq!(finished.outcome, Outcome::Completed);
+        assert!(!bench.journal("foundImage").is_empty());
+        assert!(!bench.journal("foundClick").is_empty());
+    }
+
+    #[test]
+    fn an_if_with_click_on_found_presses_before_the_yes_branch() {
+        let bench = Bench::new();
+        let branch = Step::new(StepKind::If {
+            condition: image(),
+            poll_ms: 20,
+            timeout_ms: 0,
+            then_steps: vec![Step::new(StepKind::Pause { duration: Pause::exact(1) })],
+            else_steps: vec![],
+            on_found: OnFound::Click { button: MouseButton::Left, offset_x: 0, offset_y: 0, jitter: 0 },
+            remember_found: false,
+        });
+        let finished = bench.run(list("branch", vec![branch]), vec![], image_probe(true));
+        assert_eq!(finished.outcome, Outcome::Completed);
+        assert_eq!(bench.journal("foundClick").len(), 1);
     }
 }

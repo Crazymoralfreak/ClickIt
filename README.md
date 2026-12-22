@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md)
 
-An auto-clicker for Windows. A scenario is built from steps: click, move, drag, scroll, key, text input, pause, wait for a condition, "If / else" and a "Repeat" block. The same scenario can be built on the canvas: blocks are joined by links, so branches and loops look like a diagram. Scenarios can be recorded from the mouse and keyboard, combined into queues and run on a schedule.
+An auto-clicker for Windows. A scenario is built from steps: click, click on image, move, drag, scroll, key, text input, pause, wait for a condition, "If / else" and a "Repeat" block. The same scenario can be built on the canvas: blocks are joined by links, so branches and loops look like a diagram. Scenarios can be recorded from the mouse and keyboard, combined into queues and run on a schedule.
 
 The interface is available in German, English, Spanish, French, Japanese, Korean, Polish, Portuguese, Russian, Turkish and Simplified Chinese. The application has no account and no cloud. It uses the network for updates and, if you write to the assistant yourself, for the model address from the settings.
 
@@ -93,7 +93,7 @@ In this version an external connection cannot change queues and the schedule, re
 ## Features
 
 - Two scenario modes: "Whole screen" (absolute coordinates, the default) and "Window" (coordinates inside the chosen window, a pause while another window is in the foreground).
-- Conditions: pixel colour, image found or gone, window title, running process.
+- Conditions: pixel colour, image found or gone, window title, running process. A wait, "If", "While" or intercept can remember the found point; later clicks can use that point. "Click on image" waits for a picture, clicks it, and can keep clicking until it disappears. A click can scatter around the point. If an image is not found before the timeout, ClickIt saves a shot of the search area.
 - Repeats on four levels: step, "Repeat" block, scenario, scenario queue.
 - Canvas: a scenario as a diagram of blocks and links, with step-by-step runs and the trace of the last run. More in the "Canvas" section.
 - Schedule: once, daily, on days of the week, at an interval.

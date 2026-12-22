@@ -9,8 +9,8 @@ use super::graph::{Graph, Node, NodeKind, MAX_CALL_DEPTH, MAX_INTERCEPTS, MIN_IN
 use super::queue::Queue;
 use super::scenario::{
     Area, CommandRun, CommandSpec, Condition, CoordSpace, LoopMode, OnFound, Pause, Position, Repeat, RepeatMode,
-    Scenario, ScenarioMode, Step, StepKind, MAX_COMMAND_FIELD_CHARS, MAX_DEPTH, MAX_SCRIPT_CHARS, MAX_STEPS,
-    MAX_STEP_REPEAT,
+    Scenario, ScenarioMode, Step, StepKind,     MAX_COMMAND_FIELD_CHARS, MAX_DEPTH, MAX_JITTER, MAX_SCRIPT_CHARS, MAX_STEPS,
+    MAX_STEP_REPEAT, MAX_UNTIL_GONE_TRIES,
 };
 use crate::input::keys;
 
@@ -78,7 +78,8 @@ impl Checker<'_> {
     }
 
     /// `allow_cursor` is false where a concrete point is required.
-    fn position(&mut self, id: &str, position: &Position, allow_cursor: bool) {
+    /// `allow_found` is false for a pixel: that check needs a place of its own.
+    fn position(&mut self, id: &str, position: &Position, allow_cursor: bool, allow_found: bool) {
         match position {
             Position::Cursor => {
                 if !allow_cursor {
@@ -97,6 +98,34 @@ impl Checker<'_> {
                     self.error(Some(id), "positionNegative");
                 }
             }
+            // The remembered point belongs to either mode.
+            Position::Found { .. } => {
+                if !allow_found {
+                    self.error(Some(id), "positionRequired");
+                }
+            }
+        }
+    }
+
+    fn jitter(&mut self, id: &str, jitter: i32) {
+        if !(0..=MAX_JITTER).contains(&jitter) {
+            self.error(Some(id), "jitterRange");
+        }
+    }
+
+    fn on_found(&mut self, id: &str, condition: &Condition, on_found: &OnFound) {
+        let is_image_found = matches!(condition, Condition::ImageFound { .. });
+        if !is_image_found && !matches!(on_found, OnFound::None) {
+            self.error(Some(id), "onFoundNotAllowed");
+        }
+        if let OnFound::Click { jitter, .. } = on_found {
+            self.jitter(id, *jitter);
+        }
+    }
+
+    fn remember(&mut self, id: &str, condition: &Condition, remember_found: bool) {
+        if remember_found && !condition.has_point() {
+            self.error(Some(id), "rememberFoundNotAllowed");
         }
     }
 
@@ -122,7 +151,7 @@ impl Checker<'_> {
     fn condition(&mut self, id: &str, condition: &Condition) {
         match condition {
             Condition::Pixel { point, color, tolerance } => {
-                self.position(id, point, false);
+                self.position(id, point, false, false);
                 if parse_color(color).is_none() {
                     self.error(Some(id), "colorInvalid");
                 }
@@ -192,17 +221,20 @@ impl Checker<'_> {
     /// and a block of a graph carry the same ones.
     fn action(&mut self, id: &str, kind: &StepKind) {
         match kind {
-            StepKind::Click { position, .. } => self.position(id, position, true),
-            StepKind::Move { position } => self.position(id, position, false),
+            StepKind::Click { position, jitter, .. } => {
+                self.position(id, position, true, true);
+                self.jitter(id, *jitter);
+            }
+            StepKind::Move { position } => self.position(id, position, false, true),
             StepKind::Drag { from, to, .. } => {
-                self.position(id, from, true);
-                self.position(id, to, false);
+                self.position(id, from, true, true);
+                self.position(id, to, false, true);
             }
             StepKind::Scroll { notches, position, .. } => {
                 if !(1..=100).contains(notches) {
                     self.error(Some(id), "notchesRange");
                 }
-                self.position(id, position, true);
+                self.position(id, position, true, true);
             }
             StepKind::Key { key, .. } => {
                 if key.is_empty() {
@@ -217,12 +249,51 @@ impl Checker<'_> {
                 }
             }
             StepKind::Pause { duration } => self.pause(Some(id), duration),
-            StepKind::Wait { .. }
+            StepKind::ClickImage { .. }
+            | StepKind::Wait { .. }
             | StepKind::If { .. }
             | StepKind::Loop { .. }
             | StepKind::BreakLoop
             | StepKind::Stop
             | StepKind::Command { .. } => {}
+        }
+    }
+
+    fn click_image(
+        &mut self,
+        id: &str,
+        template: &str,
+        area: &Area,
+        threshold: f64,
+        action: crate::model::scenario::ClickAction,
+        jitter: i32,
+        poll_ms: i64,
+        timeout_ms: i64,
+        until_gone: bool,
+        until_gone_tries: i64,
+        gone_pause_ms: i64,
+    ) {
+        if template.is_empty() {
+            self.error(Some(id), "templateMissing");
+        } else if !(self.lookup.template_exists)(self.scenario_id, template) {
+            self.error(Some(id), "templateFileMissing");
+        }
+        self.area(id, area);
+        if !(0.5..=1.0).contains(&threshold) {
+            self.error(Some(id), "thresholdRange");
+        }
+        if !matches!(action, crate::model::scenario::ClickAction::Click | crate::model::scenario::ClickAction::Double) {
+            self.error(Some(id), "clickImageAction");
+        }
+        self.jitter(id, jitter);
+        self.timing(id, poll_ms, timeout_ms);
+        if until_gone {
+            if !(1..=MAX_UNTIL_GONE_TRIES).contains(&until_gone_tries) {
+                self.error(Some(id), "untilGoneTriesRange");
+            }
+            if gone_pause_ms < 0 {
+                self.error(Some(id), "pauseNegative");
+            }
         }
     }
 
@@ -250,10 +321,7 @@ impl Checker<'_> {
     fn wait(&mut self, id: &str, condition: &Condition, poll_ms: i64, timeout_ms: i64, on_found: &OnFound) {
         self.condition(id, condition);
         self.timing(id, poll_ms, timeout_ms);
-        let is_image_found = matches!(condition, Condition::ImageFound { .. });
-        if !is_image_found && !matches!(on_found, OnFound::None) {
-            self.error(Some(id), "onFoundNotAllowed");
-        }
+        self.on_found(id, condition, on_found);
     }
 
     /// `depth` is the number of blocks around `steps`.
@@ -264,26 +332,59 @@ impl Checker<'_> {
             self.repeat(id, step.kind.is_repeatable(), &step.repeat);
             self.action(id, &step.kind);
             match &step.kind {
-                StepKind::Wait { condition, poll_ms, timeout_ms, on_found, .. } => {
+                StepKind::Wait { condition, poll_ms, timeout_ms, on_found, remember_found, .. } => {
                     self.wait(id, condition, *poll_ms, *timeout_ms, on_found);
+                    self.remember(id, condition, *remember_found);
                 }
-                StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps } => {
+                StepKind::ClickImage {
+                    template,
+                    area,
+                    threshold,
+                    action,
+                    jitter,
+                    poll_ms,
+                    timeout_ms,
+                    until_gone,
+                    until_gone_tries,
+                    gone_pause_ms,
+                    ..
+                } => {
+                    self.click_image(
+                        id,
+                        template,
+                        area,
+                        *threshold,
+                        *action,
+                        *jitter,
+                        *poll_ms,
+                        *timeout_ms,
+                        *until_gone,
+                        *until_gone_tries,
+                        *gone_pause_ms,
+                    );
+                }
+                StepKind::If { condition, poll_ms, timeout_ms, then_steps, else_steps, on_found, remember_found } => {
                     self.condition(id, condition);
                     self.timing(id, *poll_ms, *timeout_ms);
+                    self.on_found(id, condition, on_found);
+                    self.remember(id, condition, *remember_found);
                     if depth >= MAX_DEPTH {
                         self.error(Some(id), "tooDeep");
                     }
                     self.steps(then_steps, depth + 1, in_loop);
                     self.steps(else_steps, depth + 1, in_loop);
                 }
-                StepKind::Loop { mode, pause_between, steps: body } => {
+                StepKind::Loop { mode, pause_between, steps: body, remember_found } => {
                     match mode {
                         LoopMode::Count { times } => {
                             if *times < 1 {
                                 self.error(Some(id), "loopTimesRange");
                             }
                         }
-                        LoopMode::While { condition } => self.condition(id, condition),
+                        LoopMode::While { condition } => {
+                            self.condition(id, condition);
+                            self.remember(id, condition, *remember_found);
+                        }
                         LoopMode::Forever => {
                             let has_later = steps[index + 1..].iter().any(|s| s.enabled);
                             if step.enabled && has_later && !has_own_exit(body) {
@@ -329,12 +430,42 @@ impl Checker<'_> {
             self.action(id, kind);
         }
         match &node.kind {
-            NodeKind::Wait { condition, poll_ms, timeout_ms, on_found } => {
+            NodeKind::Wait { condition, poll_ms, timeout_ms, on_found, remember_found } => {
                 self.wait(id, condition, *poll_ms, *timeout_ms, on_found);
+                self.remember(id, condition, *remember_found);
             }
-            NodeKind::Branch { condition, poll_ms, timeout_ms } => {
+            NodeKind::ClickImage {
+                template,
+                area,
+                threshold,
+                action,
+                jitter,
+                poll_ms,
+                timeout_ms,
+                until_gone,
+                until_gone_tries,
+                gone_pause_ms,
+                ..
+            } => {
+                self.click_image(
+                    id,
+                    template,
+                    area,
+                    *threshold,
+                    *action,
+                    *jitter,
+                    *poll_ms,
+                    *timeout_ms,
+                    *until_gone,
+                    *until_gone_tries,
+                    *gone_pause_ms,
+                );
+            }
+            NodeKind::Branch { condition, poll_ms, timeout_ms, on_found, remember_found } => {
                 self.condition(id, condition);
                 self.timing(id, *poll_ms, *timeout_ms);
+                self.on_found(id, condition, on_found);
+                self.remember(id, condition, *remember_found);
             }
             NodeKind::Counter { times, pause_between } => {
                 if *times < 1 {
@@ -342,8 +473,9 @@ impl Checker<'_> {
                 }
                 self.pause(Some(id), pause_between);
             }
-            NodeKind::While { condition, pause_between, .. } => {
+            NodeKind::While { condition, pause_between, remember_found, .. } => {
                 self.condition(id, condition);
+                self.remember(id, condition, *remember_found);
                 self.pause(Some(id), pause_between);
             }
             NodeKind::Focus { target } => {
@@ -351,8 +483,9 @@ impl Checker<'_> {
                     self.error(Some(id), "focusEmpty");
                 }
             }
-            NodeKind::Intercept { condition, min_interval_ms } => {
+            NodeKind::Intercept { condition, min_interval_ms, remember_found } => {
                 self.condition(id, condition);
+                self.remember(id, condition, *remember_found);
                 if *min_interval_ms < MIN_INTERCEPT_MS {
                     self.error(Some(id), "interceptInterval");
                 }
@@ -589,14 +722,14 @@ mod tests {
     use super::*;
     use crate::model::graph::{Edge, Port};
     use crate::model::queue::QueueItem;
-    use crate::model::scenario::{ClickAction, MouseButton, Repeat, WindowTarget};
+    use crate::model::scenario::{Area, ClickAction, MouseButton, OnFound, OnTimeout, Repeat, WindowTarget};
 
     fn click(position: Position) -> Step {
-        Step::new(StepKind::Click { button: MouseButton::Left, action: ClickAction::Click, position })
+        Step::new(StepKind::Click { button: MouseButton::Left, action: ClickAction::Click, position, jitter: 0 })
     }
 
     fn looped(mode: LoopMode, steps: Vec<Step>) -> Step {
-        Step::new(StepKind::Loop { mode, pause_between: Pause::default(), steps })
+        Step::new(StepKind::Loop { mode, pause_between: Pause::default(), steps, remember_found: false })
     }
 
     fn codes(scenario: &Scenario) -> Vec<String> {
@@ -657,6 +790,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![Step::new(StepKind::BreakLoop)],
             else_steps: vec![],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         assert!(codes(&scenario(vec![looped(LoopMode::Forever, vec![branch])])).is_empty());
     }
@@ -670,6 +805,8 @@ mod tests {
             timeout_ms: 0,
             then_steps: vec![level4],
             else_steps: vec![],
+            on_found: OnFound::None,
+            remember_found: false,
         });
         let level2 = looped(LoopMode::Count { times: 2 }, vec![level3.clone()]);
         let level1 = looped(LoopMode::Count { times: 2 }, vec![level2]);
@@ -701,6 +838,7 @@ mod tests {
             timeout_ms: 0,
             on_timeout: Default::default(),
             on_found: OnFound::None,
+            remember_found: false,
         });
         let issues = validate_scenario(&scenario(vec![wait]), &|_| false);
         assert_eq!(issues[0].code, "templateFileMissing");
@@ -848,7 +986,7 @@ mod tests {
 
     #[test]
     fn an_intercept_keeps_its_own_branch() {
-        let watch = NodeKind::Intercept { condition: process("a.exe"), min_interval_ms: 100 };
+        let watch = NodeKind::Intercept { condition: process("a.exe"), min_interval_ms: 100, remember_found: false };
         let joined = canvas(
             vec![node("a", NodeKind::Start), node("b", NodeKind::Text { text: "x".into() }), node("i", watch.clone())],
             vec![edge("a", Port::Next, "b"), edge("i", Port::Next, "b")],
@@ -857,7 +995,7 @@ mod tests {
 
         let mut nodes = vec![node("a", NodeKind::Start)];
         for at in 0..=MAX_INTERCEPTS {
-            let kind = NodeKind::Intercept { condition: process("a.exe"), min_interval_ms: 2000 };
+            let kind = NodeKind::Intercept { condition: process("a.exe"), min_interval_ms: 2000, remember_found: false };
             nodes.push(node(&format!("i{at}"), kind));
         }
         assert_eq!(codes(&canvas(nodes, vec![])), vec!["interceptTooMany"]);
@@ -946,6 +1084,7 @@ mod tests {
                         condition: Condition::Any { items: vec![process("a.exe")] },
                         until: true,
                         pause_between: Pause::default(),
+                        remember_found: false,
                     },
                 ),
             ],
@@ -962,11 +1101,48 @@ mod tests {
                 node("a", NodeKind::Start),
                 node(
                     "w",
-                    NodeKind::While { condition: deep, until: false, pause_between: Pause::default() },
+                    NodeKind::While {
+                        condition: deep,
+                        until: false,
+                        pause_between: Pause::default(),
+                        remember_found: false,
+                    },
                 ),
             ],
             vec![edge("a", Port::Next, "w")],
         );
         assert!(codes(&nested).iter().any(|code| code == "conditionDepth"));
+    }
+
+    #[test]
+    fn found_jitter_and_click_image_are_checked() {
+        let found = click(Position::Found { offset_x: 0, offset_y: 0 });
+        assert!(codes(&scenario(vec![found])).is_empty());
+
+        let mut bad_jitter = click(Position::Cursor);
+        if let StepKind::Click { jitter, .. } = &mut bad_jitter.kind {
+            *jitter = -1;
+        }
+        assert!(codes(&scenario(vec![bad_jitter])).iter().any(|code| code == "jitterRange"));
+
+        let missing = Step::new(StepKind::click_image(String::new(), Area::Screen));
+        assert!(codes(&scenario(vec![missing])).iter().any(|code| code == "templateMissing"));
+
+        let mut image = Step::new(StepKind::click_image("btn.png".into(), Area::Screen));
+        if let StepKind::ClickImage { until_gone, until_gone_tries, .. } = &mut image.kind {
+            *until_gone = true;
+            *until_gone_tries = 0;
+        }
+        assert!(codes(&scenario(vec![image])).iter().any(|code| code == "untilGoneTriesRange"));
+
+        let wait = Step::new(StepKind::Wait {
+            condition: process("a.exe"),
+            poll_ms: 200,
+            timeout_ms: 0,
+            on_timeout: OnTimeout::Stop,
+            on_found: OnFound::None,
+            remember_found: true,
+        });
+        assert!(codes(&scenario(vec![wait])).iter().any(|code| code == "rememberFoundNotAllowed"));
     }
 }

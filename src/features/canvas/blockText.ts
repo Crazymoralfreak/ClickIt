@@ -8,6 +8,7 @@ import type { Role } from "./graph";
 const TYPE_KEYS: Record<NodeType, TKey> = {
   start: "canvas.types.start",
   click: "steps.types.click",
+  clickImage: "steps.types.clickImage",
   move: "steps.types.move",
   drag: "steps.types.drag",
   scroll: "steps.types.scroll",
@@ -58,7 +59,7 @@ export function blockTitle(node: GraphNode, translator: Translator): string {
 /** The "next" output of a wait is the one a met condition takes, so it reads "found";
  *  the one of a command is taken when the command went well, so it reads "done". */
 export function portLabel(type: NodeType, port: Port, { t }: Translator): string {
-  if (port === "next" && type === "wait") {
+  if (port === "next" && (type === "wait" || type === "clickImage")) {
     return t("canvas.ports.found");
   }
   if (port === "next" && type === "command") {
@@ -77,7 +78,7 @@ export function portTone(type: NodeType, port: Port): PortTone {
     case "error":
       return "bad";
     case "next":
-      return type === "wait" || type === "command" ? "good" : "plain";
+      return type === "wait" || type === "clickImage" || type === "command" ? "good" : "plain";
     case "done":
       return "plain";
     default: {
@@ -94,6 +95,7 @@ export function blockSummary(node: GraphNode, translator: Translator, scenarioNa
     case "start":
       return t("canvas.summary.start");
     case "click":
+    case "clickImage":
     case "move":
     case "drag":
     case "scroll":
@@ -155,6 +157,9 @@ function templateOf(condition: Condition): string | null {
 
 /** File name of the template image a block looks for, if it has one. */
 export function blockTemplate(node: GraphNode): string | null {
+  if (node.type === "clickImage") {
+    return node.template === "" ? null : node.template;
+  }
   if (node.type !== "wait" && node.type !== "branch" && node.type !== "while" && node.type !== "intercept") {
     return null;
   }

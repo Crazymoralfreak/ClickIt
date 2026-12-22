@@ -19,6 +19,7 @@ import type {
 
 export const STEP_TYPE_KEYS: Record<StepType, TKey> = {
   click: "steps.types.click",
+  clickImage: "steps.types.clickImage",
   move: "steps.types.move",
   drag: "steps.types.drag",
   scroll: "steps.types.scroll",
@@ -74,13 +75,35 @@ function capitalize(text: string): string {
 }
 
 function pointText(position: Position, { t }: Translator): string {
-  return position.kind === "cursor" ? t("steps.summary.pointNotSet") : `${position.x}, ${position.y}`;
+  switch (position.kind) {
+    case "cursor":
+      return t("steps.summary.pointNotSet");
+    case "found":
+      return t("steps.summary.foundPoint", { x: position.offsetX, y: position.offsetY });
+    case "absolute":
+    case "client":
+      return `${position.x}, ${position.y}`;
+    default: {
+      const unreachable: never = position;
+      throw new Error(`Unknown position: ${String(unreachable)}`);
+    }
+  }
 }
 
 function whereText(position: Position, { t }: Translator): string {
-  return position.kind === "cursor"
-    ? t("steps.summary.atCursor")
-    : t("steps.summary.atPoint", { x: position.x, y: position.y });
+  switch (position.kind) {
+    case "cursor":
+      return t("steps.summary.atCursor");
+    case "found":
+      return t("steps.summary.atFound", { x: position.offsetX, y: position.offsetY });
+    case "absolute":
+    case "client":
+      return t("steps.summary.atPoint", { x: position.x, y: position.y });
+    default: {
+      const unreachable: never = position;
+      throw new Error(`Unknown position: ${String(unreachable)}`);
+    }
+  }
 }
 
 export function pauseText(pause: Pause, { t }: Translator): string {
@@ -259,15 +282,16 @@ function describe(step: Step, translator: Translator): string {
   switch (step.type) {
     case "click":
       return clickSummary(step, translator);
+    case "clickImage":
+      return step.template === ""
+        ? t("steps.summary.clickImageEmpty")
+        : t("steps.summary.clickImage", { template: step.template });
     case "move":
       return t("steps.summary.move", { point: pointText(step.position, translator) });
     case "drag":
       return t("steps.summary.drag", {
         button: t(BUTTON_WITH_KEYS[step.button]),
-        from:
-          step.from.kind === "cursor"
-            ? t("steps.summary.fromCursor")
-            : t("steps.summary.fromPoint", { x: step.from.x, y: step.from.y }),
+        from: step.from.kind === "cursor" ? t("steps.summary.fromCursor") : whereText(step.from, translator),
         to: pointText(step.to, translator),
       });
     case "scroll": {

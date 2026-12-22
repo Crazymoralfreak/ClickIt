@@ -48,6 +48,7 @@ const ROLES: Record<NodeType, Role> = {
   start: "entry",
   intercept: "entry",
   click: "action",
+  clickImage: "action",
   move: "action",
   drag: "action",
   scroll: "action",
@@ -70,6 +71,7 @@ const PORTS: Record<NodeType, ReadonlyArray<Port>> = {
   start: SINGLE,
   intercept: SINGLE,
   click: SINGLE,
+  clickImage: ["next", "timeout"],
   move: SINGLE,
   drag: SINGLE,
   scroll: SINGLE,
@@ -93,7 +95,7 @@ export function failsUnlinked(port: Port): boolean {
 
 /** Order of the list of blocks, grouped by role. */
 export const PALETTE: ReadonlyArray<{ role: Role; types: ReadonlyArray<NodeType> }> = [
-  { role: "action", types: ["click", "move", "drag", "scroll", "key", "text", "focus", "command"] },
+  { role: "action", types: ["click", "clickImage", "move", "drag", "scroll", "key", "text", "focus", "command"] },
   { role: "check", types: ["wait", "branch"] },
   { role: "control", types: ["pause", "counter", "while", "call", "stop"] },
   { role: "entry", types: ["intercept"] },
@@ -171,6 +173,7 @@ export function createNode(type: NodeType, mode: ScenarioMode, at: GraphPoint): 
     case "start":
       return { ...base, type };
     case "click":
+    case "clickImage":
     case "move":
     case "drag":
     case "scroll":
@@ -198,19 +201,41 @@ export function createNode(type: NodeType, mode: ScenarioMode, at: GraphPoint): 
         pollMs: DEFAULT_POLL_MS,
         timeoutMs: DEFAULT_WAIT_TIMEOUT_MS,
         onFound: { kind: "none" },
+        rememberFound: false,
       };
     case "branch":
-      return { ...base, type, condition: defaultCondition("imageFound", mode), pollMs: DEFAULT_POLL_MS, timeoutMs: 0 };
+      return {
+        ...base,
+        type,
+        condition: defaultCondition("imageFound", mode),
+        pollMs: DEFAULT_POLL_MS,
+        timeoutMs: 0,
+        onFound: { kind: "none" },
+        rememberFound: false,
+      };
     case "counter":
       return { ...base, type, times: 3, pauseBetween: noPause() };
     case "while":
-      return { ...base, type, condition: defaultCondition("imageFound", mode), until: false, pauseBetween: noPause() };
+      return {
+        ...base,
+        type,
+        condition: defaultCondition("imageFound", mode),
+        until: false,
+        pauseBetween: noPause(),
+        rememberFound: false,
+      };
     case "focus":
       return { ...base, type, target: { title: "", titleMatch: "contains", process: "" } };
     case "call":
       return { ...base, type, scenarioId: "" };
     case "intercept":
-      return { ...base, type, condition: defaultCondition("imageFound", mode), minIntervalMs: DEFAULT_INTERCEPT_MS };
+      return {
+        ...base,
+        type,
+        condition: defaultCondition("imageFound", mode),
+        minIntervalMs: DEFAULT_INTERCEPT_MS,
+        rememberFound: false,
+      };
     case "command":
       return { ...base, type, command: defaultCommand() };
     default: {

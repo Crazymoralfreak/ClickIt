@@ -151,7 +151,11 @@
     "commandTimeout": "La commande ne s’est pas terminée dans le temps imparti et a été arrêtée (étape {step})",
     "commandStartFailed": "Impossible de lancer la commande (étape {step}) : {message}",
     "commandsDisabled": "Le scénario contient une étape « Commande » et l’exécution de commandes est désactivée. Activez-la dans les paramètres.",
-    "commandsDeclined": "L’enregistrement de nouvelles commandes dans le scénario n’a pas été autorisé : la question dans la fenêtre de ClickIt a été refusée ou est restée sans réponse"
+    "commandsDeclined": "L’enregistrement de nouvelles commandes dans le scénario n’a pas été autorisé : la question dans la fenêtre de ClickIt a été refusée ou est restée sans réponse",
+    "foundClickNoPoint": "Le clic sur la trouvaille n'a pas eu lieu : la condition n'a pas de point (étape {step})",
+    "foundPointMissing": "L'étape demande le point trouvé, mais aucun n'a encore été mémorisé (étape {step})",
+    "imageTimeout": "L'image n'a pas été trouvée avant le délai (étape {step}). Capture : {path}",
+    "imageStillThere": "L'image était encore là après les clics répétés (étape {step})"
   },
   "issues": {
     "nameEmpty": "Nom vide",
@@ -209,7 +213,11 @@
     "callOtherWindow": "Le scénario exécuté désigne une autre fenêtre. Il fonctionnera dans la fenêtre de ce scénario.",
     "callInvalid": "Le scénario exécuté contient des erreurs",
     "commandEmpty": "Rien à lancer n’est indiqué",
-    "commandTooLong": "La commande est trop longue : le chemin, les arguments et le dossier occupent jusqu’à 2 000 caractères, le texte d’un script jusqu’à 20 000"
+    "commandTooLong": "La commande est trop longue : le chemin, les arguments et le dossier occupent jusqu’à 2 000 caractères, le texte d’un script jusqu’à 20 000",
+    "jitterRange": "La dispersion doit être comprise entre 0 et 100 pixels",
+    "rememberFoundNotAllowed": "Les coordonnées ne peuvent être mémorisées que pour un pixel ou une image trouvée",
+    "clickImageAction": "Le clic sur image accepte un clic et un double clic",
+    "untilGoneTriesRange": "Le nombre d'essais doit être compris entre 1 et 100"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "Sortie de la commande (« {name} », étape {step}) :\n{output}",
       "commandPassed": "Une commande a échoué dans « {name} », le scénario continue : {reason}",
       "commandsImported": "Le scénario « {name} » a été importé avec des commandes : {count}",
-      "harnessCommands": "L’assistant a enregistré de nouvelles commandes dans le scénario « {name} » : {count}"
+      "harnessCommands": "L’assistant a enregistré de nouvelles commandes dans le scénario « {name} » : {count}",
+      "foundImage": "Étape {step} : image trouvée en {x}, {y}, similarité {score} %",
+      "foundPixel": "Étape {step} : pixel correspondant en {x}, {y}",
+      "foundClick": "Étape {step} : clic en {x}, {y}",
+      "timeoutShot": "Étape {step} : zone de recherche enregistrée dans {path}"
     },
     "sources": {
       "manual": "manuel",
@@ -385,7 +397,8 @@
       "loop": "Répéter (boucle)",
       "breakLoop": "Sortir de la boucle",
       "stop": "Arrêter le scénario",
-      "command": "Commande"
+      "command": "Commande",
+      "clickImage": "Clic sur image"
     },
     "buttons": {
       "left": "Gauche",
@@ -421,7 +434,8 @@
       "cursor": "Au niveau du curseur",
       "point": "Coordonnées",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "Point trouvé"
     },
     "summary": {
       "clickClick": "Clic {button} {where}",
@@ -457,7 +471,11 @@
       "commandProgram": "Lancer : {command}",
       "commandCmd": "Script cmd : {text}",
       "commandPowerShell": "Script PowerShell : {text}",
-      "commandEmpty": "Aucune commande indiquée"
+      "commandEmpty": "Aucune commande indiquée",
+      "foundPoint": "trouvé, décalage {x}, {y}",
+      "atFound": "au point trouvé, décalage {x}, {y}",
+      "clickImage": "Clic sur image {template}",
+      "clickImageEmpty": "Clic sur image (pas de modèle)"
     },
     "fields": {
       "pauseAfter": "Pause après l’étape",
@@ -506,7 +524,15 @@
       "stopInfo": "Termine le scénario de la même façon que le bouton « Arrêter ».",
       "pauseAfterBlock": "Pause après le bloc",
       "repeatBlock": "Répéter le bloc",
-      "repeatBlockHint": "La pause après le bloc est appliquée une seule fois, après la dernière répétition."
+      "repeatBlockHint": "La pause après le bloc est appliquée une seule fois, après la dernière répétition.",
+      "jitter": "Dispersion",
+      "jitterHint": "Décalage aléatoire du clic dans un cercle de ce rayon. 0 signifie aucune dispersion.",
+      "rememberFound": "Mémoriser les coordonnées",
+      "rememberFoundHint": "Les étapes suivantes pourront cliquer, déplacer ou faire défiler au point trouvé.",
+      "untilGone": "Cliquer jusqu'à ce que l'image disparaisse",
+      "untilGoneHint": "Après le clic, la même image est recherchée à nouveau. L'étape réussit quand elle a disparu.",
+      "untilGoneTries": "Limite d'essais",
+      "gonePause": "Pause entre les essais"
     },
     "keyInput": {
       "listening": "Appuyez sur une touche…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "Étapes et pauses",
       "list": "Un scénario est une liste d’étapes qui s’exécutent dans l’ordre : un clic, un déplacement du curseur, un glissement, un défilement, une touche, du texte saisi, une commande, une pause, une attente d’une condition.",
-      "pause": "Une étape peut être suivie d’une pause en millisecondes : une pause exacte ou une plage « de–à »."
+      "pause": "Une étape peut être suivie d’une pause en millisecondes : une pause exacte ou une plage « de–à ».",
+      "clickImage": "L'étape « Clic sur image » attend l'image, clique en son centre et mémorise le point. Tant que l'image manque, l'étape attend ; un délai arrête le scénario."
     },
     "cycles": {
       "title": "Répétitions et boucles",
@@ -869,7 +896,11 @@
       "timing": "Une vérification a un intervalle de vérification et un délai.",
       "timeoutZero": "Un délai de 0 dans l’étape « Attendre une condition » signifie attendre jusqu’à l’arrêt du scénario. Un délai de 0 dans le bloc « Si » signifie une seule vérification immédiate.",
       "template": "Un modèle d’image est lié à l’échelle d’affichage et au thème. Capturez à nouveau le modèle s’ils changent.",
-      "area": "Une zone de recherche rend la vérification d’image plus rapide."
+      "area": "Une zone de recherche rend la vérification d’image plus rapide.",
+      "remember": "Attendre, Si, Tant que et Interception peuvent activer « Mémoriser les coordonnées ». Alors clic, déplacement, glisser et défilement peuvent utiliser le point trouvé.",
+      "clickFound": "Attendre et Si peuvent cliquer le centre d'une image trouvée, ou cliquer avec un décalage, y compris une dispersion aléatoire.",
+      "untilGone": "« Cliquer jusqu'à ce que l'image disparaisse » répète le clic tant que l'image est là, jusqu'à la limite d'essais.",
+      "timeoutShot": "Si l'image n'est pas trouvée avant le délai, ClickIt enregistre une capture de la zone de recherche dans le dossier du scénario et écrit le chemin dans le journal."
     },
     "commands": {
       "title": "Commandes",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "Si / sinon",
-      "text": "Le bloc « Si » vérifie une condition. Si elle est remplie, les étapes de la branche « Oui » s’exécutent, sinon celles de la branche « Non »."
+      "text": "Le bloc « Si » vérifie une condition. Si elle est remplie, les étapes de la branche « Oui » s’exécutent, sinon celles de la branche « Non ». Pour « image trouvée », il peut d’abord cliquer sur la correspondance."
     },
     "recording": {
       "title": "Enregistrement",
@@ -1181,7 +1212,8 @@
       "colorNone": "Sans couleur",
       "collapsed": "Réduire le cadre en un seul bloc",
       "lastPasses": "Passages dans la dernière exécution : {count}",
-      "lastPort": "Dernière sortie : « {port} »"
+      "lastPort": "Dernière sortie : « {port} »",
+      "lastFound": "Point trouvé : {x}, {y}"
     },
     "palette": {
       "hint": "Cliquez ou faites glisser sur le canevas.",

@@ -122,6 +122,7 @@ export function ConditionEditor({ value, onChange, mode, target, scenarioId, dis
                 mode={mode}
                 target={target}
                 allowCursor={false}
+                allowFound={false}
                 disabled={disabled}
                 onChange={(point) => onChange({ ...value, point })}
                 onCapture={(point, result) => onChange({ ...value, point, color: result.color.toUpperCase() })}

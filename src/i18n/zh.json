@@ -151,7 +151,11 @@
     "commandTimeout": "命令未在规定时间内结束，已被停止（步骤 {step}）",
     "commandStartFailed": "无法启动命令（步骤 {step}）：{message}",
     "commandsDisabled": "场景包含“命令”步骤，而运行命令的功能已关闭。请在设置中开启。",
-    "commandsDeclined": "不允许将新命令保存到场景中：ClickIt 窗口中的提问被拒绝或未回答"
+    "commandsDeclined": "不允许将新命令保存到场景中：ClickIt 窗口中的提问被拒绝或未回答",
+    "foundClickNoPoint": "未能点击找到的位置：条件没有坐标（步骤 {step}）",
+    "foundPointMissing": "步骤需要已找到的点，但还没有记住任何点（步骤 {step}）",
+    "imageTimeout": "超时前未找到图像（步骤 {step}）。截图：{path}",
+    "imageStillThere": "多次点击后图像仍在（步骤 {step}）"
   },
   "issues": {
     "nameEmpty": "名称为空",
@@ -209,7 +213,11 @@
     "callOtherWindow": "所运行的场景指定了另一个窗口。它将在本场景的窗口中运行。",
     "callInvalid": "所运行的场景存在错误",
     "commandEmpty": "未指定要启动的内容",
-    "commandTooLong": "命令太长：路径、参数和文件夹合计最多 2,000 个字符，脚本文本最多 20,000 个字符"
+    "commandTooLong": "命令太长：路径、参数和文件夹合计最多 2,000 个字符，脚本文本最多 20,000 个字符",
+    "jitterRange": "散布必须在 0 到 100 像素之间",
+    "rememberFoundNotAllowed": "只有像素或找到的图像才能记住坐标",
+    "clickImageAction": "点击图像支持单击和双击",
+    "untilGoneTriesRange": "尝试次数必须在 1 到 100 之间"
   },
   "journal": {
     "codes": {
@@ -243,7 +251,11 @@
       "commandOutput": "命令输出（“{name}”，步骤 {step}）：\n{output}",
       "commandPassed": "“{name}”中的命令失败，场景继续：{reason}",
       "commandsImported": "场景“{name}”已连同命令导入：{count}",
-      "harnessCommands": "助手向场景“{name}”保存了新命令：{count}"
+      "harnessCommands": "助手向场景“{name}”保存了新命令：{count}",
+      "foundImage": "步骤 {step}：在 {x}, {y} 找到图像，相似度 {score} %",
+      "foundPixel": "步骤 {step}：像素在 {x}, {y} 匹配",
+      "foundClick": "步骤 {step}：点击 {x}, {y}",
+      "timeoutShot": "步骤 {step}：搜索区域已保存到 {path}"
     },
     "sources": {
       "manual": "手动",
@@ -385,7 +397,8 @@
       "loop": "重复（循环）",
       "breakLoop": "退出循环",
       "stop": "停止场景",
-      "command": "命令"
+      "command": "命令",
+      "clickImage": "点击图像"
     },
     "buttons": {
       "left": "左键",
@@ -421,7 +434,8 @@
       "cursor": "在光标处",
       "point": "坐标",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "found": "找到的点"
     },
     "summary": {
       "clickClick": "{button}单击{where}",
@@ -457,7 +471,11 @@
       "commandProgram": "启动：{command}",
       "commandCmd": "cmd 脚本：{text}",
       "commandPowerShell": "PowerShell 脚本：{text}",
-      "commandEmpty": "未指定命令"
+      "commandEmpty": "未指定命令",
+      "foundPoint": "找到的点，偏移 {x}, {y}",
+      "atFound": "在找到的点，偏移 {x}, {y}",
+      "clickImage": "点击图像 {template}",
+      "clickImageEmpty": "点击图像（未截取模板）"
     },
     "fields": {
       "pauseAfter": "步骤后暂停",
@@ -506,7 +524,15 @@
       "stopInfo": "与“停止”按钮一样结束场景。",
       "pauseAfterBlock": "块后暂停",
       "repeatBlock": "重复该块",
-      "repeatBlockHint": "块后的暂停只在最后一次重复之后应用一次。"
+      "repeatBlockHint": "块后的暂停只在最后一次重复之后应用一次。",
+      "jitter": "散布",
+      "jitterHint": "在此半径的圆内随机偏移点击。0 表示不散布。",
+      "rememberFound": "记住坐标",
+      "rememberFoundHint": "后续步骤可以在找到的点点击、移动或滚动。",
+      "untilGone": "一直点击直到图像消失",
+      "untilGoneHint": "点击后再次查找同一图像。图像消失后步骤成功。",
+      "untilGoneTries": "尝试上限",
+      "gonePause": "尝试间隔"
     },
     "keyInput": {
       "listening": "请按一个键…",
@@ -847,7 +873,8 @@
     "steps": {
       "title": "步骤与暂停",
       "list": "场景是按顺序运行的步骤列表：点击、移动光标、拖动、滚动、按键、输入文本、命令、暂停、等待条件。",
-      "pause": "步骤之后可以跟一个以毫秒为单位的暂停：固定值或“从–到”范围。"
+      "pause": "步骤之后可以跟一个以毫秒为单位的暂停：固定值或“从–到”范围。",
+      "clickImage": "“点击图像”步骤等待图片，点击其中心并记住该点。图片不在时步骤会等待；超时会停止场景。"
     },
     "cycles": {
       "title": "重复与循环",
@@ -869,7 +896,11 @@
       "timing": "检查有轮询间隔和超时时间。",
       "timeoutZero": "“等待条件”步骤中超时为 0 表示一直等到场景被停止。“如果”块中超时为 0 表示立即检查一次。",
       "template": "图像模板与屏幕缩放比例和主题绑定。如有变化，请重新捕获模板。",
-      "area": "设置搜索区域可使图像检查更快。"
+      "area": "设置搜索区域可使图像检查更快。",
+      "remember": "等待、如果、当以及拦截可以打开“记住坐标”。之后点击、移动、拖动和滚动可以使用找到的点。",
+      "clickFound": "等待和如果可以点击找到图像的中心，或带偏移点击，也可以加上随机散布。",
+      "untilGone": "“一直点击直到图像消失”会在图片仍在时重复点击，但不超过尝试上限。",
+      "timeoutShot": "如果超时前没有找到图像，ClickIt 会把搜索区域截图保存到场景文件夹，并把路径写入日志。"
     },
     "commands": {
       "title": "命令",
@@ -886,7 +917,7 @@
     },
     "ifElse": {
       "title": "如果 / 否则",
-      "text": "“如果”块会检查一个条件。如果条件满足，则运行“是”分支的步骤，否则运行“否”分支的步骤。"
+      "text": "“如果”块会检查一个条件。如果条件满足，则运行“是”分支的步骤，否则运行“否”分支的步骤。条件为“找到图像”时，可以先点击找到的图片。"
     },
     "recording": {
       "title": "录制",
@@ -1181,7 +1212,8 @@
       "colorNone": "无颜色",
       "collapsed": "将框折叠为一个块",
       "lastPasses": "上次运行中的经过次数：{count}",
-      "lastPort": "上次输出：“{port}”"
+      "lastPort": "上次输出：“{port}”",
+      "lastFound": "找到的点：{x}, {y}"
     },
     "palette": {
       "hint": "点击或拖到画布上。",
